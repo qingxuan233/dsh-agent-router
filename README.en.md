@@ -18,6 +18,9 @@ A zero-dependency [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-har
   - Resolves npm `.cmd` wrappers on Windows directly to `.exe` or `node <script>` spawns.
 - **Health Cooldowns, Auto-Escalation & Concurrency Protection**:
   - Exponential-backoff cooldowns, automatic failover along the candidate chain, optional `T1 → T2 → T3` escalation, session resume via `router_continue`, and automatic Git worktree isolation when concurrent writes hit the same Git workspace.
+- **Ecosystem Linkage (`dsh-cost-meter` & `dsh-context`)**:
+  - Reads `dsh-cost-meter` local budget & 2x peak pricing state (without blocking on slow network queries) to apply budget-guard downgrades and optional peak-hour avoidance, and surfaces spend/budget/peak badges in the Plugin Detail UI.
+  - Monitors parent context pressure (≥ 65% occupancy) to recommend offloading heavy subtasks into isolated subagents/CLIs, while native DSH dispatches appear live in `dsh-context`'s Fleet view.
 
 ## Tools
 

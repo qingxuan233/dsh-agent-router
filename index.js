@@ -33,6 +33,11 @@ import {
   RouterStore,
   routeKey,
 } from './lib/ledger.js'
+import {
+  isDeepSeekFamilyRoute,
+  readContextPressure,
+  readCostMeterSnapshot,
+} from './lib/integrations.js'
 import { TYPERT } from './lib/typert.host.js'
 import {
   cleanupIsolatedWorktree,
@@ -231,6 +236,43 @@ async function buildCandidates({ ctx, caller, tier, preferBackend, policies, sto
   }
 }
 
+function applyEcosystemPolicies(candidates, { tier, costSnap, contextSnap, cfg }) {
+  const notes = []
+  let ordered = candidates.slice()
+
+  // 1. dsh-cost-meter peak avoidance: deprioritize DeepSeek-family routes during 2x peak hours
+  if (cfg.peakAvoidance && costSnap?.available && costSnap.peak?.isPeak) {
+    const nonPeak = ordered.filter(c => !isDeepSeekFamilyRoute(c))
+    const peakRoutes = ordered.filter(c => isDeepSeekFamilyRoute(c))
+    if (nonPeak.length > 0 && peakRoutes.length > 0) {
+      ordered = [...nonPeak, ...peakRoutes]
+      notes.push('dsh-cost-meter: peak 2x pricing active — deprioritized DeepSeek-family routes')
+    }
+  }
+
+  // 2. dsh-cost-meter budget guard: when near/at budget limit, prefer low-cost/CLI routes over expensive T3 DSH models
+  if (cfg.budgetGuard && costSnap?.available && (costSnap.budget?.exhausted || (costSnap.budget?.nearLimit && tier === 'T3'))) {
+    const cliOrLight = ordered.filter(c => c.kind === 'cli' || /flash|eco|mini/i.test(c.model || ''))
+    const others = ordered.filter(c => !(c.kind === 'cli' || /flash|eco|mini/i.test(c.model || '')))
+    if (cliOrLight.length > 0) {
+      ordered = [...cliOrLight, ...others]
+      notes.push(
+        costSnap.budget.exhausted
+          ? `dsh-cost-meter: budget exhausted (${costSnap.symbol}${costSnap.budget.used.toFixed(2)}/${costSnap.symbol}${costSnap.budget.amount.toFixed(2)}) — preferring local CLI / low-cost routes`
+          : `dsh-cost-meter: budget near limit (${Math.round(costSnap.budget.ratio * 100)}%) — preferring economical routes`,
+      )
+    }
+  }
+
+  // 3. dsh-context / session pressure: warn when parent context is already heavy
+  if (contextSnap?.available && contextSnap.high) {
+    const pct = Math.round((contextSnap.ratio ?? 0) * 100)
+    notes.push(`context-pressure: parent context at ${pct}% — offloading work to isolated child/CLI protects main window`)
+  }
+
+  return { candidates: ordered, notes }
+}
+
 export function apply(ctx, raw) {
   try {
     install(ctx, raw)
@@ -243,6 +285,8 @@ function sanitizeConfigInput(input, baseConfig) {
   const src = input && typeof input === 'object' ? input : {}
   const preferBackend = typeof src.preferBackend === 'string' ? src.preferBackend : baseConfig.preferBackend
   const autoEscalate = typeof src.autoEscalate === 'boolean' ? src.autoEscalate : baseConfig.autoEscalate
+  const budgetGuard = typeof src.budgetGuard === 'boolean' ? src.budgetGuard : baseConfig.budgetGuard
+  const peakAvoidance = typeof src.peakAvoidance === 'boolean' ? src.peakAvoidance : baseConfig.peakAvoidance
   const cooldownMs = Math.max(5000, Number(src.cooldownMs ?? baseConfig.cooldownMs))
   const defaultTimeoutMs = Math.max(10_000, Number(src.defaultTimeoutMs ?? baseConfig.defaultTimeoutMs))
   const mergedTiers = mergeTierPolicies(baseConfig.tiers)
@@ -275,7 +319,7 @@ function sanitizeConfigInput(input, baseConfig) {
       }
     }
   }
-  return { preferBackend, autoEscalate, cooldownMs, defaultTimeoutMs, tiers: mergedTiers }
+  return { preferBackend, autoEscalate, budgetGuard, peakAvoidance, cooldownMs, defaultTimeoutMs, tiers: mergedTiers }
 }
 
 async function listDetailedCatalog(ctx) {
@@ -309,6 +353,8 @@ function install(ctx, raw) {
   const baseConfig = {
     preferBackend: typeof settings.preferBackend === 'string' ? settings.preferBackend : 'auto',
     autoEscalate: settings.autoEscalate !== false,
+    budgetGuard: settings.budgetGuard !== false,
+    peakAvoidance: settings.peakAvoidance === true,
     cooldownMs: Math.max(1000, Number(settings.cooldownMs ?? DEFAULT_COOLDOWN_MS)),
     defaultTimeoutMs: Math.max(10_000, Number(settings.defaultTimeoutMs ?? 300_000)),
     tiers: mergeTierPolicies(settings.tiers),
@@ -403,6 +449,7 @@ function install(ctx, raw) {
           ...val.candidates.map((c, i) => `  ${i + 1}. [${c.kind}] ${c.key}${c.note ? ` — ${c.note}` : ''}`),
           ...(val.blockedDshRoutes?.length ? [`Filtered DSH routes: ${val.blockedDshRoutes.map(b => `${b.route} (${b.reason})`).join('; ')}`] : []),
           ...(val.cooled?.length ? [`Cooled routes: ${val.cooled.map(c => `${c.key} (${Math.ceil(c.remainingMs / 1000)}s)`).join('; ')}`] : []),
+          ...(val.ecosystemNotes?.length ? [`Ecosystem hints: ${val.ecosystemNotes.join(' | ')}`] : []),
           val.escalationTier ? `Escalation target on failure: ${val.escalationTier}` : 'Escalation target: none (top tier)',
         ].join('\n'),
       }],
@@ -413,13 +460,23 @@ function install(ctx, raw) {
       if (!caller) throw new Error(`${PLAN_TOOL} requires a calling agent`)
       const cfg = currentConfig()
       const classification = classifyTask({ task: args.task, tier: args.tier, domain: args.domain })
-      const plan = await buildCandidates({
-        ctx,
-        caller,
+      const [plan, costSnap, contextSnap] = await Promise.all([
+        buildCandidates({
+          ctx,
+          caller,
+          tier: classification.tier,
+          preferBackend: args.prefer_backend || cfg.preferBackend,
+          policies: cfg.tiers,
+          store,
+        }),
+        readCostMeterSnapshot(ctx),
+        readContextPressure(caller, ctx),
+      ])
+      const adjusted = applyEcosystemPolicies(plan.candidates, {
         tier: classification.tier,
-        preferBackend: args.prefer_backend || cfg.preferBackend,
-        policies: cfg.tiers,
-        store,
+        costSnap,
+        contextSnap,
+        cfg,
       })
       const policy = cfg.tiers[classification.tier]
       return {
@@ -427,7 +484,7 @@ function install(ctx, raw) {
         policyLabel: policy.label,
         escalationTier: policy.escalateTo ?? nextEscalationTier(classification.tier),
         allCooled: plan.allCooled,
-        candidates: plan.candidates.map(c => ({
+        candidates: adjusted.candidates.map(c => ({
           kind: c.kind,
           key: c.key,
           provider: c.provider,
@@ -438,6 +495,9 @@ function install(ctx, raw) {
         })),
         cooled: plan.cooled.map(c => ({ key: c.key, remainingMs: c.cooldownRemainingMs, reason: c.cooldownReason })),
         blockedDshRoutes: plan.blockedDshRoutes,
+        ecosystemNotes: adjusted.notes,
+        costMeter: costSnap,
+        contextPressure: contextSnap,
       }
     },
   })
@@ -499,6 +559,11 @@ function install(ctx, raw) {
       const timeoutMs = args.timeout_ms ?? cfg.defaultTimeoutMs
       const permissionMode = args.permission_mode || (classification.tier === 'T4' ? 'read-only' : 'workspace-write')
 
+      const [costSnap, contextSnap] = await Promise.all([
+        readCostMeterSnapshot(ctx),
+        readContextPressure(caller, ctx),
+      ])
+
       const tryTier = async (tierName, escalatedFrom = null) => {
         const plan = await buildCandidates({
           ctx,
@@ -511,9 +576,15 @@ function install(ctx, raw) {
         if (plan.candidates.length === 0) {
           return { ok: false, error: `No healthy or configured candidates available for tier ${tierName} (backend=${preferBackend})` }
         }
+        const adjusted = applyEcosystemPolicies(plan.candidates, {
+          tier: tierName,
+          costSnap,
+          contextSnap,
+          cfg,
+        })
 
         const attempts = []
-        for (const candidate of plan.candidates) {
+        for (const candidate of adjusted.candidates) {
           if (candidate.kind === 'dsh') {
             try {
               const started = await ctx.subagents.startActivation({
@@ -829,6 +900,7 @@ function install(ctx, raw) {
         action: 'overview',
         localClis: probeLocalClis(),
         cliModels: discoverCliModels(),
+        costMeter: await readCostMeterSnapshot(ctx),
         cooldowns: store.activeCooldowns(),
         stats: store.stats(),
         recentRuns: store.listRuns(args.limit ?? 10),
@@ -869,6 +941,7 @@ function install(ctx, raw) {
         catalog: await listDetailedCatalog(ctx),
         localClis: probeLocalClis(),
         cliModels: discoverCliModels(),
+        costMeter: await readCostMeterSnapshot(ctx),
         cooldowns: store.activeCooldowns(),
         stats: store.stats(),
         recentRuns: store.listRuns(15),

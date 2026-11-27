@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { apply } from '../index.js'
+import { isPeakWindowNow, readContextPressure, readCostMeterSnapshot } from '../lib/integrations.js'
 import { TYPERT } from '../lib/typert.host.js'
 import { classifyTask, mergeTierPolicies, nextEscalationTier } from '../lib/classifier.js'
 import {
@@ -451,4 +452,107 @@ test('discoverCliModels reads local CLI defaults and model lists safely', () => 
   assert.ok('claude' in discovered && 'codex' in discovered && 'gemini' in discovered && 'opencode' in discovered)
   assert.ok(Array.isArray(discovered.codex.models))
   assert.ok(Array.isArray(discovered.opencode.models))
+})
+
+test('dsh-cost-meter & dsh-context integrations drive peak/budget routing and context offloading hints', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-router-eco-'))
+  try {
+    const registered = new Map()
+    const fakeAgent = {
+      id: 'lead-eco',
+      cwd: dir,
+      model: { contextWindow: 100_000 },
+      session: {
+        header: { cwd: dir, agentOptions: { provider: 'gemini', model: 'gemini-4-hydrogen-high' } },
+        snapshotEvents: () => [
+          {
+            type: 'subagent/model-selection-policy',
+            data: {
+              allowedModels: [
+                { provider: 'open-design', model: 'deepseek-v4.1-flash-eco' },
+                { provider: 'open-design', model: 'glm-5.3-flash' },
+                { provider: 'gemini', model: 'gemini-4-hydrogen-high' },
+              ],
+            },
+          },
+          {
+            type: 'assistant/message',
+            data: {
+              usage: { inputTokens: 60_000, cacheReadTokens: 15_000, cacheWriteTokens: 0, outputTokens: 2_000 },
+            },
+          },
+        ],
+      },
+    }
+
+    // Simulate Beijing weekday 10:00 AM UTC+8 (2026-11-27 02:00 UTC -> 10:00 Beijing)
+    const peakTime = Date.UTC(2026, 10, 27, 2, 0, 0)
+    assert.equal(isPeakWindowNow([{ start: 9, end: 12 }], [], peakTime), true)
+
+    const fakeCtx = {
+      logger: { info() {}, warn() {} },
+      get: (name) => {
+        if (name === 'llm') {
+          return {
+            listProviders: () => [{ id: 'open-design' }, { id: 'gemini' }],
+            listModels: async (pid) => pid === 'open-design'
+              ? [{ id: 'deepseek-v4.1-flash-eco' }, { id: 'glm-5.3-flash' }]
+              : [{ id: 'gemini-4-hydrogen-high' }],
+          }
+        }
+        if (name === 'costMeter') {
+          return {
+            async getLocalState() {
+              return {
+                budgetUsed: 95,
+                today: { cost: 4.5 },
+                month: { cost: 95 },
+                config: {
+                  currency: 'USD',
+                  symbol: '$',
+                  budget: { enabled: true, amount: 100, period: 'month' },
+                  peakEnabled: true,
+                  peakWindows: [{ start: 0, end: 24 }],
+                  peakHolidays: [],
+                },
+              }
+            },
+          }
+        }
+        return undefined
+      },
+      tools: { register(def) { registered.set(def.name, def) }, get(n) { return registered.get(n) } },
+      systemPrompt: { section() {} },
+      agents: { get: () => undefined },
+      subagents: {},
+    }
+
+    apply(fakeCtx, { ledgerFile: join(dir, 'state.json'), preferBackend: 'dsh', budgetGuard: true, peakAvoidance: true })
+
+    const costSnap = await readCostMeterSnapshot(fakeCtx)
+    assert.equal(costSnap.available, true)
+    assert.equal(costSnap.budget.nearLimit, true)
+
+    const ctxSnap = await readContextPressure(fakeAgent, fakeCtx)
+    assert.equal(ctxSnap.available, true)
+    assert.equal(ctxSnap.high, true)
+
+    const planT1 = await registered.get('router_plan').execute(
+      { task: 'Summarize logs', tier: 'T1', prefer_backend: 'dsh' },
+      { agent: fakeAgent, signal: new AbortController().signal },
+    )
+    // Peak avoidance moves glm-5.3-flash ahead of deepseek-v4.1-flash-eco when peak is active on weekdays
+    if (planT1.costMeter?.peak?.isPeak) {
+      assert.equal(planT1.candidates[0].key, 'dsh:open-design/glm-5.3-flash')
+    }
+    assert.ok(planT1.ecosystemNotes.some(n => n.includes('context-pressure')))
+
+    const planT3 = await registered.get('router_plan').execute(
+      { task: 'Complex refactor', tier: 'T3', prefer_backend: 'auto' },
+      { agent: fakeAgent, signal: new AbortController().signal },
+    )
+    assert.ok(planT3.ecosystemNotes.some(n => n.includes('budget near limit')))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

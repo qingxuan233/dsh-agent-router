@@ -26,6 +26,9 @@
   - 持久化每个任务的 `runId`、DSH 子会话 ID 与 CLI 的 `session_id` / `thread_id`，支持随时对同一上下文追问纠偏。
 - **并发写保护与 Git Worktree 隔离**：
   - 显式设置 `use_worktree: true`，或在同目录已有进行中的 CLI 写任务且位于 Git 仓库时自动开启临时 Worktree 分支隔离，结束后返回 `git diff --stat` 供主脑审查合入。
+- **生态联动（`dsh-cost-meter` + `dsh-context`）**：
+  - 若本机已安装 `dsh-cost-meter`，自动读取预算水位与 DeepSeek 峰谷 2× 计费状态：预算接近上限或超限时优先切换低成本/本地 CLI 路由，并支持开启峰时自动避让；插件详情页也会同步展示今日费用、预算进度与峰谷状态。
+  - 联动主会话上下文占用率：当主窗口占用 ≥ 65% 时自动给出卸载提示，引导将重型探索/编码任务派给独立上下文的子智能体或 CLI，保护主对话不触发过早压缩；DSH 原生子智能体也自动出现在 `dsh-context` 的 Fleet 网络视图中。
 
 ---
 

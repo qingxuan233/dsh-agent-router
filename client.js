@@ -75,6 +75,13 @@ window.__ModuleLoader__.load({
       global_title: 'Global Policy',
       prefer_backend: 'Default backend preference',
       auto_escalate: 'Auto-escalate on tier failure (T1 → T2 → T3)',
+      budget_guard: 'Budget guard via dsh-cost-meter (prefer low-cost/CLI near limit)',
+      peak_avoidance: 'Avoid DeepSeek-family routes during 2x peak pricing hours',
+      cost_meter_title: 'dsh-cost-meter Link',
+      cost_today: 'Today: {sym}{today}',
+      cost_budget: 'Budget: {sym}{used} / {sym}{amount} ({pct}%)',
+      cost_peak_on: 'Peak 2x active',
+      cost_peak_off: 'Off-peak',
       cooldown_sec: 'Cooldown duration (sec)',
       timeout_sec: 'CLI timeout (sec)',
       tier_section_title: 'Difficulty Tier Routing Matrix (T1–T4)',
@@ -137,6 +144,13 @@ window.__ModuleLoader__.load({
       global_title: '全局策略',
       prefer_backend: '默认执行端倾向',
       auto_escalate: '同档全部失败时自动升阶重试（T1 → T2 → T3）',
+      budget_guard: '联动 dsh-cost-meter 预算告警：接近或超预算时优先低价/本地 CLI 路由',
+      peak_avoidance: '联动峰谷计价：DeepSeek 2× 高峰时段优先非 DeepSeek / 本地 CLI',
+      cost_meter_title: 'dsh-cost-meter 联动状态',
+      cost_today: '今日费用：{sym}{today}',
+      cost_budget: '预算进度：{sym}{used} / {sym}{amount}（{pct}%）',
+      cost_peak_on: '当前高峰 2× 计费',
+      cost_peak_off: '当前非高峰',
       cooldown_sec: '失败冷却时长（秒）',
       timeout_sec: '外部 CLI 超时（秒）',
       tier_section_title: '难度分级路由表（T1–T4）',
@@ -437,6 +451,24 @@ window.__ModuleLoader__.load({
                     ? h('div', { className: 'dar-badges' },
                         cooldowns.map((c) => h('span', { key: c.key, className: 'dar-badge warn' },
                           t('cooldown_item', { key: c.key, sec: Math.ceil((c.remainingMs || 0) / 1000), reason: c.reason || '' }))))
+                    : null,
+                  state?.costMeter?.available
+                    ? h('div', { className: 'dar-badges', style: { marginTop: '4px' } },
+                        h('span', { className: 'dar-badge off' },
+                          t('cost_today', { sym: state.costMeter.symbol || '$', today: Number(state.costMeter.todayCost || 0).toFixed(2) })),
+                        state.costMeter.budget?.enabled
+                          ? h('span', { className: 'dar-badge ' + (state.costMeter.budget.exhausted || state.costMeter.budget.nearLimit ? 'warn' : 'ok') },
+                              t('cost_budget', {
+                                sym: state.costMeter.symbol || '$',
+                                used: Number(state.costMeter.budget.used || 0).toFixed(2),
+                                amount: Number(state.costMeter.budget.amount || 0).toFixed(2),
+                                pct: Math.round((state.costMeter.budget.ratio || 0) * 100),
+                              }))
+                          : null,
+                        state.costMeter.peak?.enabled
+                          ? h('span', { className: 'dar-badge ' + (state.costMeter.peak.isPeak ? 'warn' : 'ok') },
+                              state.costMeter.peak.isPeak ? t('cost_peak_on') : t('cost_peak_off'))
+                          : null)
                     : null)),
 
               // Global policy controls
@@ -488,7 +520,27 @@ window.__ModuleLoader__.load({
                       setDraft({ ...draft, autoEscalate: e.target.checked })
                     },
                   }),
-                  t('auto_escalate'))),
+                  t('auto_escalate')),
+                h('label', { className: 'dar-check' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: draft.budgetGuard !== false,
+                    onChange: (e) => {
+                      setNotice(null)
+                      setDraft({ ...draft, budgetGuard: e.target.checked })
+                    },
+                  }),
+                  t('budget_guard')),
+                h('label', { className: 'dar-check' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: draft.peakAvoidance === true,
+                    onChange: (e) => {
+                      setNotice(null)
+                      setDraft({ ...draft, peakAvoidance: e.target.checked })
+                    },
+                  }),
+                  t('peak_avoidance'))),
 
               // Tier tabs & editor
               h('div', { className: 'dar-box' },
