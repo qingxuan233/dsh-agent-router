@@ -1,0 +1,20 @@
+# Multi-agent orchestration & difficulty-based model router bundle.
+# Registers router_plan, router_dispatch, router_continue, and router_status.
+#
+# Optional overrides can be added under `config:` in your profile's cordis.patch.yml:
+# - id: agent-router
+#   config:
+#     cooldownMs: 180000
+#     defaultTimeoutMs: 300000
+#     autoEscalate: true
+#     preferBackend: auto   # auto | dsh | cli
+#     tiers:
+#       T1:
+#         dsh:
+#           - { provider: open-design, model: deepseek-v4.1-flash-eco, reasoningEffort: low }
+#         cli:
+#           - { backend: gemini, model: flash }
+- insert:
+    - id: agent-router
+      name: 'dsh-agent-router'
+      inject: [tools, systemPrompt, subagents, agents]

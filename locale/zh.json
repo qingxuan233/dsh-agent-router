@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "多智能体难度路由器",
+    "description": "根据任务难度（T1-T4）将工作路由到 DSH 原生子智能体或本机 Agent CLI（Claude Code、Codex、Gemini、OpenCode），支持健康冷却降级、失败自动升阶、会话续接与可选 Git Worktree 写隔离。"
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "name": "dsh-agent-router",
+  "version": "1.0.0",
+  "description": "Multi-agent orchestration and difficulty-based model router for DeepSeek Harness: route tasks by tier (T1-T4) across native DSH subagents and local CLIs (Claude Code, Codex, Gemini, OpenCode) with health cooldowns, auto-escalation, session resume, and optional Git worktree isolation.",
+  "license": "MIT",
+  "author": "liwenzhi <695598532@qq.com>",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "lib/*.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "README.zh.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "dsh-bundle",
+    "deepseek-harness",
+    "model-routing",
+    "multi-agent",
+    "agent-orchestration",
+    "claude-code",
+    "codex",
+    "gemini",
+    "opencode"
+  ],
+  "scripts": {
+    "test": "node --test --test-isolation=none test/router.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "dsh": ">=0.2.2-rc.5",
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/qingxuan233/dsh-agent-router.git"
+  },
+  "homepage": "https://github.com/qingxuan233/dsh-agent-router#readme",
+  "bugs": {
+    "url": "https://github.com/qingxuan233/dsh-agent-router/issues"
+  }
+}

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36">
+  <title>DSH Agent Router</title>
+  <g fill="none" stroke="#3b6ef5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="8" cy="18" r="3.5"/>
+    <rect x="24.5" y="5.5" width="7" height="5.5" rx="1.5"/>
+    <rect x="24.5" y="15.25" width="7" height="5.5" rx="1.5"/>
+    <rect x="24.5" y="25" width="7" height="5.5" rx="1.5"/>
+    <path d="M11.5 18h4.5c2 0 3-9.75 5-9.75h3.5"/>
+    <path d="M11.5 18h13"/>
+    <path d="M11.5 18h4.5c2 0 3 9.75 5 9.75h3.5"/>
+  </g>
+  <circle cx="8" cy="18" r="1.4" fill="#3b6ef5"/>
+  <circle cx="28" cy="8.25" r="1.1" fill="#10b981"/>
+  <circle cx="28" cy="18" r="1.1" fill="#3b6ef5"/>
+  <circle cx="28" cy="27.75" r="1.1" fill="#f59e0b"/>
+</svg>
