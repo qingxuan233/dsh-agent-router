@@ -1,0 +1,47 @@
+# dsh-agent-router
+
+[中文](README.md) | English
+
+A zero-dependency [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) bundle plugin for **multi-agent collaboration** and **difficulty-based model routing (T1–T4)** across both DSH native subagents and local agent CLIs (`claude`, `codex`, `gemini`, `opencode`), featuring a built-in **DSH Plugin Detail configuration UI**.
+
+## Features
+
+- **Difficulty Tier Routing (T1–T4)**:
+  - **T1 (Light / Reconnaissance)**: search, file scan, summarization -> fast low-cost models (`deepseek-v4.1-flash-eco`, `glm-5.3-flash`, `mimo-v2.6-flash`, `gemini flash`).
+  - **T2 (Standard / Execution)**: scoped implementation, unit tests, bug fixes -> coding models / `codex` / `opencode`.
+  - **T3 (Hard / Architecture & Deep Debug)**: cross-module refactors, complex debugging -> frontier models (`gemini-4-hydrogen-high`, `deepseek-v4-pro`) / `claude opus`.
+  - **T4 (Review / Cross-Model Audit)**: code review and security audit -> heterogeneous cross-family reviewer in read-only/plan mode.
+- **Visual Configuration in DSH Plugin Detail Page**:
+  - Open **Plugins → Installed → dsh-agent-router** to reorder, add, or remove DSH model routes and local CLI routes per tier, pick directly from live `ctx.llm` and discovered local CLI models, clear cooldowns, and hot-save without restarting DSH.
+- **Per-CLI Model & Effort Forwarding + Windows Shim Resolution**:
+  - Forwards explicit model/provider/effort flags to `claude`, `codex` (`-m`, `-c model_provider`, `-c model_reasoning_effort`), `gemini` (`-m`, `--skip-trust`), and `opencode` (`-m provider/model`, `--variant`).
+  - Resolves npm `.cmd` wrappers on Windows directly to `.exe` or `node <script>` spawns.
+- **Health Cooldowns, Auto-Escalation & Concurrency Protection**:
+  - Exponential-backoff cooldowns, automatic failover along the candidate chain, optional `T1 → T2 → T3` escalation, session resume via `router_continue`, and automatic Git worktree isolation when concurrent writes hit the same Git workspace.
+
+## Tools
+
+| Tool | Purpose |
+|---|---|
+| `router_plan` | Classify task difficulty (T1–T4), preview candidate chain, and surface allowlist/cooldown diagnostics without executing. |
+| `router_dispatch` | Route & run a task on DSH or a local CLI with failover, optional escalation, and optional worktree isolation. |
+| `router_continue` | Continue an existing DSH subagent or CLI session by `run_id`. |
+| `router_status` | Inspect detected CLIs & default models, active cooldowns, run ledger, or clean up worktrees. |
+
+## Install
+
+```bash
+dsh plugin --profile desktop add git+https://github.com/qingxuan233/dsh-agent-router.git
+```
+
+Restart DSH once after installing or changing package paths so DSH loads the client bundle and Typert RPC manifest.
+
+## Test
+
+```bash
+node --test --test-isolation=none test/router.test.mjs
+```
+
+## License
+
+MIT

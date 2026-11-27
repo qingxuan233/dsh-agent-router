@@ -37,6 +37,7 @@ import { TYPERT } from './lib/typert.host.js'
 import {
   cleanupIsolatedWorktree,
   createIsolatedWorktree,
+  getRepoRoot,
   inspectWorktreeDiff,
 } from './lib/worktree.js'
 
@@ -140,6 +141,7 @@ async function buildCandidates({ ctx, caller, tier, preferBackend, policies, sto
   const localClis = probeLocalClis()
 
   const dshCandidates = []
+  const blockedDshRoutes = []
   const seenDsh = new Set()
   for (const entry of policy.dsh || []) {
     const id = `${entry.provider}/${entry.model}`
@@ -147,6 +149,13 @@ async function buildCandidates({ ctx, caller, tier, preferBackend, policies, sto
     if (isDshRouteAllowed(entry, catalog, sessionAllowlist, parentRoute)) {
       seenDsh.add(id)
       dshCandidates.push({ kind: 'dsh', ...entry })
+    } else {
+      const reason = sessionAllowlist !== null
+        ? 'not in subagent-model-selection-settings allowedModels'
+        : (parentRoute && (entry.provider !== parentRoute.provider || entry.model !== parentRoute.model)
+          ? 'subagent-model-selection disabled; limited to parent route'
+          : 'provider/model not registered in ctx.llm')
+      blockedDshRoutes.push({ route: id, reason })
     }
   }
   // If sessionAllowlist had routes not explicitly listed in tier config, append them as backup
@@ -217,6 +226,7 @@ async function buildCandidates({ ctx, caller, tier, preferBackend, policies, sto
     candidates: healthy.length > 0 ? healthy : cooled,
     allCooled: healthy.length === 0 && cooled.length > 0,
     cooled,
+    blockedDshRoutes,
     localClis,
   }
 }
@@ -309,6 +319,7 @@ function install(ctx, raw) {
     cooldownMs: baseConfig.cooldownMs,
     logger: ctx.logger,
   })
+  const activeWriteDirs = new Map()
   const currentConfig = () => {
     const uiOverride = store.getConfig()
     const resolved = uiOverride ? sanitizeConfigInput(uiOverride, baseConfig) : baseConfig
@@ -326,8 +337,19 @@ function install(ctx, raw) {
       store.recordSuccess(run.routeKey)
       store.upsertRun({ runId: run.runId, status: 'completed', childId: info.id, stopReason: info.stopReason })
     } else {
-      store.recordFailure(run.routeKey, `subagent ended: ${info.stopReason || 'failed'}`)
-      store.upsertRun({ runId: run.runId, status: 'failed', childId: info.id, stopReason: info.stopReason })
+      const reason = `subagent ended: ${info.stopReason || 'failed'}`
+      store.recordFailure(run.routeKey, reason)
+      const escTier = currentConfig().tiers[run.tier]?.escalateTo ?? nextEscalationTier(run.tier)
+      store.upsertRun({
+        runId: run.runId,
+        status: 'failed',
+        childId: info.id,
+        stopReason: info.stopReason,
+        escalationSuggested: escTier,
+      })
+      if (escTier) {
+        ctx.logger?.info?.(`dsh-agent-router: DSH run ${run.runId} (${run.tier}) failed; consider router_dispatch with tier=${escTier}`)
+      }
     }
   })
 
@@ -379,6 +401,8 @@ function install(ctx, raw) {
           `Tier: ${val.classification.tier} (${val.policyLabel}) | Domain: ${val.classification.domain} | Reasons: ${val.classification.reasons.join('; ')}`,
           'Candidates:',
           ...val.candidates.map((c, i) => `  ${i + 1}. [${c.kind}] ${c.key}${c.note ? ` — ${c.note}` : ''}`),
+          ...(val.blockedDshRoutes?.length ? [`Filtered DSH routes: ${val.blockedDshRoutes.map(b => `${b.route} (${b.reason})`).join('; ')}`] : []),
+          ...(val.cooled?.length ? [`Cooled routes: ${val.cooled.map(c => `${c.key} (${Math.ceil(c.remainingMs / 1000)}s)`).join('; ')}`] : []),
           val.escalationTier ? `Escalation target on failure: ${val.escalationTier}` : 'Escalation target: none (top tier)',
         ].join('\n'),
       }],
@@ -413,6 +437,7 @@ function install(ctx, raw) {
           note: c.note,
         })),
         cooled: plan.cooled.map(c => ({ key: c.key, remainingMs: c.cooldownRemainingMs, reason: c.cooldownReason })),
+        blockedDshRoutes: plan.blockedDshRoutes,
       }
     },
   })
@@ -541,10 +566,21 @@ function install(ctx, raw) {
             }
           }
 
-          // External CLI candidate
+          // External CLI candidate (with automatic Git worktree protection if another write task is active in baseCwd)
           let wt = null
           let runCwd = baseCwd
-          if (args.use_worktree === true) {
+          let autoIsolatedWorktree = false
+          const isWriteMode = permissionMode !== 'read-only'
+          const activeCount = activeWriteDirs.get(baseCwd) ?? 0
+          let wantWorktree = args.use_worktree === true
+          if (!wantWorktree && isWriteMode && activeCount > 0) {
+            const repoRoot = await getRepoRoot(baseCwd)
+            if (repoRoot) {
+              wantWorktree = true
+              autoIsolatedWorktree = true
+            }
+          }
+          if (wantWorktree) {
             try {
               wt = await createIsolatedWorktree({ cwd: baseCwd, runId })
               runCwd = wt.worktreePath
@@ -557,16 +593,26 @@ function install(ctx, raw) {
             ? `[Escalated from ${escalatedFrom} after earlier failure; please verify assumptions carefully]\n\n${args.prompt}`
             : args.prompt
 
-          const res = await executeCliAgent({
-            backend: candidate.backend,
-            prompt: effectivePrompt,
-            cwd: runCwd,
-            model: candidate.model,
-            effort: candidate.effort,
-            permissionMode,
-            timeoutMs,
-            signal: exec.signal,
-          })
+          if (isWriteMode && !wt) activeWriteDirs.set(baseCwd, activeCount + 1)
+          let res
+          try {
+            res = await executeCliAgent({
+              backend: candidate.backend,
+              prompt: effectivePrompt,
+              cwd: runCwd,
+              model: candidate.model,
+              effort: candidate.effort,
+              permissionMode,
+              timeoutMs,
+              signal: exec.signal,
+            })
+          } finally {
+            if (isWriteMode && !wt) {
+              const cur = activeWriteDirs.get(baseCwd) ?? 1
+              if (cur <= 1) activeWriteDirs.delete(baseCwd)
+              else activeWriteDirs.set(baseCwd, cur - 1)
+            }
+          }
 
           if (res.ok) {
             store.recordSuccess(candidate.key)
@@ -603,6 +649,7 @@ function install(ctx, raw) {
               costUsd: res.costUsd ?? null,
               usage: res.usage ?? null,
               worktreeDiff,
+              ...(autoIsolatedWorktree ? { autoIsolatedWorktree: true } : {}),
               escalatedFrom,
               output: res.text,
             }

@@ -1,6 +1,7 @@
 {
   "meta": {
     "title": "Multi-Agent Difficulty Router",
-    "description": "Routes tasks by difficulty (T1-T4) across native DSH subagents and local agent CLIs (Claude Code, Codex, Gemini, OpenCode) with health-aware failover, failure escalation, session continuation, and optional Git worktree isolation."
+    "description": "Routes tasks by difficulty (T1–T4) across native DSH subagents and local agent CLIs (Claude Code, Codex, Gemini, OpenCode) with an in-app Plugin Detail routing editor, failover, escalation, session resume, and worktree isolation.",
+    "detail": "README.en.md"
   }
 }

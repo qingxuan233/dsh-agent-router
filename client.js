@@ -114,6 +114,7 @@ window.__ModuleLoader__.load({
       prefer_auto: 'auto (smart balance)',
       prefer_dsh: 'dsh (native subagents first)',
       prefer_cli: 'cli (local CLIs first)',
+      prefer_named: '{name} (pin this CLI)',
     }
 
     const DICT_ZH = {
@@ -175,6 +176,7 @@ window.__ModuleLoader__.load({
       prefer_auto: 'auto（智能均衡）',
       prefer_dsh: 'dsh（优先 DSH 原生子智能体）',
       prefer_cli: 'cli（优先本机外部 CLI）',
+      prefer_named: '{name}（优先使用该 CLI）',
     }
 
     const CSS = `
@@ -223,11 +225,11 @@ window.__ModuleLoader__.load({
       if (val === 'auto') return t('prefer_auto')
       if (val === 'dsh') return t('prefer_dsh')
       if (val === 'cli') return t('prefer_cli')
-      return val
+      return t('prefer_named', { name: val })
     }
 
     return {
-      inject: ['slots', 'locale', 'remote'],
+      inject: ['slots', 'locale'],
       apply(ctx) {
         const disposeLocale = ctx.locale.register(PACKAGE, {
           zh: DICT_ZH,
@@ -264,9 +266,9 @@ window.__ModuleLoader__.load({
           return unwrapRemoteResult(await ns[method](args))
         }
 
-        function isOurSubject(props) {
-          const pkg = props?.subject?.pkg
-          return pkg === PACKAGE || pkg?.name === PACKAGE
+        function BundleConfigSection(props) {
+          if (props?.view === 'summary') return null
+          return h(RouterEditor, null)
         }
 
         function RouterEditor() {
@@ -722,11 +724,6 @@ window.__ModuleLoader__.load({
                 error ? h('span', { className: 'dar-msg-err' }, error) : null)))
         }
 
-        function DetailSection(props) {
-          if (!isOurSubject(props)) return null
-          return h(RouterEditor, null)
-        }
-
         function RowConfigSection(props) {
           if (props?.view === 'summary') return null
           return h(RouterEditor, null)
@@ -735,12 +732,11 @@ window.__ModuleLoader__.load({
         ctx.effect(() => disposeLocale, 'dsh-agent-router: client locale')
         ctx.effect(() => {
           const disposers = [
-            ctx.slots.inject('plugins.detail.section', () => ctx.slots.register({
-              name: 'plugins.detail.section',
-              id: PACKAGE + '.config',
-              order: 50,
+            ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+              name: 'plugins.bundle.config',
+              key: PACKAGE,
               locale: PACKAGE,
-            }, DetailSection)),
+            }, BundleConfigSection)),
             ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
               name: 'plugins.row.config',
               key: SLOT_KEY,

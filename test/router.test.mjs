@@ -381,13 +381,13 @@ test('client.js registers detail & row config slots and renders without errors',
 
     mod.apply(clientCtx)
     assert.equal(slots.length, 2)
-    assert.equal(slots[0].reg.name, 'plugins.detail.section')
+    assert.equal(slots[0].reg.name, 'plugins.bundle.config')
+    assert.equal(slots[0].reg.key, 'dsh-agent-router')
     assert.equal(slots[1].reg.name, 'plugins.row.config')
+    assert.equal(slots[1].reg.key, 'dsh-agent-router#agent-router')
 
-    // Non-matching plugin detail subject renders null
-    assert.equal(slots[0].comp({ subject: { pkg: 'other-plugin' } }), null)
-    // Matching subject renders the editor section
-    const rendered = slots[0].comp({ subject: { pkg: { name: 'dsh-agent-router' } } })
+    assert.equal(slots[0].comp({ view: 'summary' }), null)
+    const rendered = slots[0].comp({ view: 'page' })
     assert.ok(rendered && rendered.type)
   } finally {
     globalThis.window = prevWindow
@@ -421,6 +421,17 @@ test('buildCliInvocation passes explicit model, provider, and effort flags per C
   assert.ok(claude.rawArgs.includes('--effort'))
   assert.ok(claude.rawArgs.includes('max'))
   assert.ok(claude.rawArgs.includes('plan'))
+  assert.ok(claude.rawArgs.includes('--permission-prompts'))
+
+  const gemini = buildCliInvocation({
+    backend: 'gemini',
+    prompt: 'Check logs',
+    cwd: '/tmp/repo',
+    model: 'gemini-3.8-flash-high',
+    permissionMode: 'read-only',
+  })
+  assert.ok(gemini.rawArgs.includes('--skip-trust'))
+  assert.equal(gemini.env.GEMINI_CLI_NO_RELAUNCH, '1')
 
   const opencode = buildCliInvocation({
     backend: 'opencode',

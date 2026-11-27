@@ -5,6 +5,7 @@
   "license": "MIT",
   "author": "liwenzhi <695598532@qq.com>",
   "type": "module",
+  "main": "./index.js",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -21,6 +22,7 @@
     "locale/*.json",
     "icon.svg",
     "README.md",
+    "README.en.md",
     "README.zh.md",
     "LICENSE"
   ],
