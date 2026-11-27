@@ -91,6 +91,8 @@ window.__ModuleLoader__.load({
       cli_routes_empty: 'No CLI backends configured for this tier.',
       add_dsh_title: 'Add DSH model route',
       add_cli_title: 'Add local CLI route',
+      cli_catalog_pick: 'Pick from local {backend} config (optional)…',
+      cli_inherits_default: 'inherits CLI default ({model})',
       provider_placeholder: 'provider (e.g. open-design)',
       model_placeholder: 'model id',
       effort_placeholder: 'effort (optional)',
@@ -150,6 +152,8 @@ window.__ModuleLoader__.load({
       cli_routes_empty: '本档尚未配置外部 CLI。',
       add_dsh_title: '添加 DSH 模型路由',
       add_cli_title: '添加本机 CLI 路由',
+      cli_catalog_pick: '从本机 {backend} 配置中快速选模型（可空）…',
+      cli_inherits_default: '未指定模型（继承 CLI 默认：{model}）',
       provider_placeholder: '提供方 (如 open-design)',
       model_placeholder: '模型 ID',
       effort_placeholder: '推理档位 (如 low/high，可空)',
@@ -377,6 +381,7 @@ window.__ModuleLoader__.load({
           const tierCfg = draft?.tiers?.[activeTier] || { dsh: [], cli: [], preferBackend: 'auto', escalateTo: null }
           const catalog = Array.isArray(state?.catalog) ? state.catalog : []
           const clis = state?.localClis || {}
+          const cliModels = state?.cliModels || {}
           const cooldowns = Array.isArray(state?.cooldowns) ? state.cooldowns : []
           const stats = state?.stats || { total: 0, succeeded: 0, failed: 0, escalated: 0 }
 
@@ -414,8 +419,9 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'dar-badges' },
                     CLI_BACKENDS.map((name) => {
                       const info = clis[name]
+                      const defM = cliModels[name]?.defaultModel
                       return h('span', { key: name, className: 'dar-badge ' + (info?.installed ? 'ok' : 'off') },
-                        name + ': ' + (info?.installed ? t('cli_installed') : t('cli_missing')))
+                        name + ': ' + (info?.installed ? t('cli_installed') : t('cli_missing')) + (defM ? ' · ' + defM : ''))
                     }))),
                 h('div', { className: 'dar-box' },
                   h('div', { className: 'dar-box-title' }, t('stats_title')),
@@ -614,6 +620,9 @@ window.__ModuleLoader__.load({
                         h('div', { className: 'dar-item-main' },
                           h('span', { className: 'dar-item-name' },
                             (idx + 1) + '. ' + item.backend + (item.model ? ' / ' + item.model : '') + (item.effort ? ' · ' + item.effort : '')),
+                          !item.model && cliModels[item.backend]?.defaultModel
+                            ? h('span', { className: 'dar-item-meta' }, t('cli_inherits_default', { model: cliModels[item.backend].defaultModel }))
+                            : null,
                           item.note ? h('span', { className: 'dar-item-meta' }, item.note) : null),
                         h('div', { className: 'dar-row' },
                           h('button', {
@@ -636,11 +645,21 @@ window.__ModuleLoader__.load({
 
                 // Add CLI route form
                 h('div', { className: 'dar-label' }, t('add_cli_title')),
+                Array.isArray(cliModels[newCli.backend]?.models) && cliModels[newCli.backend].models.length > 0
+                  ? h('select', {
+                      className: 'dar-select',
+                      value: cliModels[newCli.backend].models.includes(newCli.model) ? newCli.model : '',
+                      onChange: (e) => setNewCli({ ...newCli, model: e.target.value }),
+                    }, [
+                      h('option', { key: 'pick-cli', value: '' }, t('cli_catalog_pick', { backend: newCli.backend })),
+                      ...cliModels[newCli.backend].models.map((m) => h('option', { key: m, value: m }, m)),
+                    ])
+                  : null,
                 h('div', { className: 'dar-add-row' },
                   h('select', {
                     className: 'dar-select',
                     value: newCli.backend,
-                    onChange: (e) => setNewCli({ ...newCli, backend: e.target.value }),
+                    onChange: (e) => setNewCli({ ...newCli, backend: e.target.value, model: '' }),
                   }, CLI_BACKENDS.map((b) => h('option', { key: b, value: b }, b))),
                   h('input', {
                     className: 'dar-input',

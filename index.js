@@ -23,6 +23,7 @@ import {
 } from './lib/classifier.js'
 import {
   SUPPORTED_CLIS,
+  discoverCliModels,
   executeCliAgent,
   probeLocalClis,
 } from './lib/cli-runners.js'
@@ -577,7 +578,7 @@ function install(ctx, raw) {
               domain: classification.domain,
               backend: candidate.backend,
               routeKey: candidate.key,
-              model: candidate.model || null,
+              model: res.resolvedModel || candidate.model || null,
               cwd: baseCwd,
               worktree: wt,
               sessionId: res.sessionId,
@@ -595,7 +596,8 @@ function install(ctx, raw) {
               tier: tierName,
               domain: classification.domain,
               backend: candidate.backend,
-              model: candidate.model || null,
+              model: res.resolvedModel || candidate.model || null,
+              requestedModel: res.requestedModel || null,
               sessionId: res.sessionId,
               durationMs: res.durationMs,
               costUsd: res.costUsd ?? null,
@@ -779,6 +781,7 @@ function install(ctx, raw) {
       return {
         action: 'overview',
         localClis: probeLocalClis(),
+        cliModels: discoverCliModels(),
         cooldowns: store.activeCooldowns(),
         stats: store.stats(),
         recentRuns: store.listRuns(args.limit ?? 10),
@@ -818,6 +821,7 @@ function install(ctx, raw) {
         hasCustomOverride: store.getConfig() !== null,
         catalog: await listDetailedCatalog(ctx),
         localClis: probeLocalClis(),
+        cliModels: discoverCliModels(),
         cooldowns: store.activeCooldowns(),
         stats: store.stats(),
         recentRuns: store.listRuns(15),

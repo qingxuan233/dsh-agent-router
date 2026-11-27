@@ -8,6 +8,8 @@ import { apply } from '../index.js'
 import { TYPERT } from '../lib/typert.host.js'
 import { classifyTask, mergeTierPolicies, nextEscalationTier } from '../lib/classifier.js'
 import {
+  buildCliInvocation,
+  discoverCliModels,
   parseClaudeOutput,
   parseCodexOutput,
   parseGeminiOutput,
@@ -390,4 +392,52 @@ test('client.js registers detail & row config slots and renders without errors',
   } finally {
     globalThis.window = prevWindow
   }
+})
+
+test('buildCliInvocation passes explicit model, provider, and effort flags per CLI', () => {
+  const codex = buildCliInvocation({
+    backend: 'codex',
+    prompt: 'Fix bug',
+    cwd: '/tmp/repo',
+    model: 'cpa-gui/claude-opus-4-6-thinking',
+    effort: 'high',
+    permissionMode: 'workspace-write',
+  })
+  assert.ok(codex.rawArgs.includes('-m'))
+  assert.ok(codex.rawArgs.includes('claude-opus-4-6-thinking'))
+  assert.ok(codex.rawArgs.includes('model_provider="cpa-gui"'))
+  assert.ok(codex.rawArgs.includes('model_reasoning_effort="high"'))
+
+  const claude = buildCliInvocation({
+    backend: 'claude',
+    prompt: 'Review diff',
+    cwd: '/tmp/repo',
+    model: 'claude-sonnet-4-6',
+    effort: 'max',
+    permissionMode: 'read-only',
+  })
+  assert.ok(claude.rawArgs.includes('--model'))
+  assert.ok(claude.rawArgs.includes('claude-sonnet-4-6'))
+  assert.ok(claude.rawArgs.includes('--effort'))
+  assert.ok(claude.rawArgs.includes('max'))
+  assert.ok(claude.rawArgs.includes('plan'))
+
+  const opencode = buildCliInvocation({
+    backend: 'opencode',
+    prompt: 'Write test',
+    cwd: '/tmp/repo',
+    model: 'antigravity-manager/gemini-4-hydrogen-high',
+    effort: 'high',
+  })
+  assert.ok(opencode.rawArgs.includes('-m'))
+  assert.ok(opencode.rawArgs.includes('antigravity-manager/gemini-4-hydrogen-high'))
+  assert.ok(opencode.rawArgs.includes('--variant'))
+  assert.ok(opencode.rawArgs.includes('high'))
+})
+
+test('discoverCliModels reads local CLI defaults and model lists safely', () => {
+  const discovered = discoverCliModels()
+  assert.ok('claude' in discovered && 'codex' in discovered && 'gemini' in discovered && 'opencode' in discovered)
+  assert.ok(Array.isArray(discovered.codex.models))
+  assert.ok(Array.isArray(discovered.opencode.models))
 })
