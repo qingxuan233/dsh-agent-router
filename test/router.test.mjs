@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { apply } from '../index.js'
+import { TYPERT } from '../lib/typert.host.js'
 import { classifyTask, mergeTierPolicies, nextEscalationTier } from '../lib/classifier.js'
 import {
   parseClaudeOutput,
@@ -255,5 +256,138 @@ test('Cordis Host integration: registers 4 tools, plans routes, dispatches DSH s
     assert.deepEqual(resolveWindowsCmdShim('node', ['-v']), { command: 'node', args: ['-v'] })
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Typert RPC live config updates take effect immediately without restart and reset cleanly', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-router-rpc-'))
+  try {
+    const registered = new Map()
+    const provided = new Map()
+    const typertRegistered = []
+    const fakeAgent = {
+      id: 'lead-rpc',
+      cwd: dir,
+      session: {
+        header: { cwd: dir, agentOptions: { provider: 'open-design', model: 'deepseek-v4.1-flash-eco' } },
+        snapshotEvents: () => [{
+          type: 'subagent/model-selection-policy',
+          data: {
+            allowedModels: [
+              { provider: 'open-design', model: 'deepseek-v4.1-flash-eco' },
+              { provider: 'open-design', model: 'glm-5.3-flash' },
+            ],
+          },
+        }],
+      },
+    }
+
+    const fakeCtx = {
+      logger: { info() {}, warn() {} },
+      get: (name) => name === 'llm' ? {
+        listProviders: () => [{ id: 'open-design', name: 'open-design' }],
+        listModels: async () => [
+          { id: 'deepseek-v4.1-flash-eco', name: 'deepseek-v4.1-flash-eco', reasoning: { efforts: [{ id: 'low' }, { id: 'high' }] } },
+          { id: 'glm-5.3-flash', name: 'glm-5.3-flash' },
+        ],
+      } : undefined,
+      provide(key, val) { provided.set(key, val) },
+      inject(_deps, fn) { fn({ typert: { getPackage: () => undefined, register: (t) => typertRegistered.push(t) } }) },
+      tools: { register(def) { registered.set(def.name, def) }, get(n) { return registered.get(n) } },
+      systemPrompt: { section() {} },
+      agents: { get: () => undefined },
+      subagents: {},
+    }
+
+    apply(fakeCtx, { ledgerFile: join(dir, 'state.json'), preferBackend: 'dsh' })
+
+    assert.equal(TYPERT.invocations.length, 4)
+    assert.equal(typertRegistered.length, 1)
+    const rpc = provided.get('dsh-agent-router')
+    assert.ok(rpc && rpc.typertRemote.namespace === 'dsh-agent-router')
+
+    const initial = await rpc.getState()
+    assert.equal(initial.hasCustomOverride, false)
+    assert.equal(initial.catalog[0].models.length, 2)
+
+    // Save custom T1 order putting glm-5.3-flash first
+    const nextCfg = structuredClone(initial.config)
+    nextCfg.tiers.T1.dsh = [{ provider: 'open-design', model: 'glm-5.3-flash', note: 'UI preferred' }]
+    const saved = await rpc.saveConfig({ config: nextCfg })
+    assert.equal(saved.ok, true)
+
+    const planAfter = await registered.get('router_plan').execute(
+      { task: 'Summarize docs' },
+      { agent: fakeAgent, signal: new AbortController().signal },
+    )
+    assert.equal(planAfter.candidates[0].key, 'dsh:open-design/glm-5.3-flash')
+
+    const reset = await rpc.resetConfig()
+    assert.equal(reset.ok, true)
+    const planReset = await registered.get('router_plan').execute(
+      { task: 'Summarize docs' },
+      { agent: fakeAgent, signal: new AbortController().signal },
+    )
+    assert.equal(planReset.candidates[0].key, 'dsh:open-design/deepseek-v4.1-flash-eco')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('client.js registers detail & row config slots and renders without errors', async () => {
+  let loadedModule = null
+  const prevWindow = globalThis.window
+  globalThis.window = {
+    __ModuleLoader__: {
+      load(def) { loadedModule = def },
+    },
+  }
+  try {
+    await import('../client.js')
+    assert.ok(loadedModule && loadedModule.id === 'dsh-agent-router')
+
+    const fakeReact = {
+      createElement(type, props, ...children) {
+        return { type, props: props ?? {}, children: children.flat(Infinity) }
+      },
+      useEffect() {},
+      useState(init) { return [typeof init === 'function' ? init() : init, () => {}] },
+    }
+    const mod = loadedModule.factory((id) => {
+      if (id === 'react') return fakeReact
+      throw new Error('unexpected require: ' + id)
+    })
+
+    let dictZh = {}
+    const slots = []
+    const clientCtx = {
+      effect(fn) { return fn() },
+      get: () => undefined,
+      locale: {
+        register(_ns, dicts) { dictZh = dicts.zh; return () => {} },
+        bind: () => (key, params) => {
+          const tpl = dictZh[key]
+          assert.ok(tpl !== undefined, `missing zh locale key: ${key}`)
+          return params ? tpl.replace(/\{(\w+)\}/g, (_, k) => String(params[k] ?? '')) : tpl
+        },
+      },
+      slots: {
+        inject(_slot, register) { return register() },
+        register(reg, comp) { slots.push({ reg, comp }); return () => {} },
+      },
+    }
+
+    mod.apply(clientCtx)
+    assert.equal(slots.length, 2)
+    assert.equal(slots[0].reg.name, 'plugins.detail.section')
+    assert.equal(slots[1].reg.name, 'plugins.row.config')
+
+    // Non-matching plugin detail subject renders null
+    assert.equal(slots[0].comp({ subject: { pkg: 'other-plugin' } }), null)
+    // Matching subject renders the editor section
+    const rendered = slots[0].comp({ subject: { pkg: { name: 'dsh-agent-router' } } })
+    assert.ok(rendered && rendered.type)
+  } finally {
+    globalThis.window = prevWindow
   }
 })

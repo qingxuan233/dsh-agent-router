@@ -34,9 +34,18 @@ dsh plugin --profile desktop add link:/path/to/dsh-agent-router
 
 Or add it via DSH **Plugins -> Add Plugin -> Local directory** and restart DSH.
 
-## Configuration
+## Visual Configuration in DSH Plugin Detail Page
 
-Override defaults in your profile's `cordis.patch.yml`:
+Open **Plugins → Installed → dsh-agent-router** in DSH to manage routing directly in the UI:
+
+- **T1–T4 Routing Editor**: reorder, add, or remove DSH native model routes and local CLI routes per tier.
+- **Live DSH Model Catalog Picker**: pick providers, models, and reasoning efforts directly from your active DSH `ctx.llm` registry.
+- **Health & Global Policy**: inspect detected local CLIs, clear circuit-breaker cooldowns, toggle auto-escalation, and adjust timeouts.
+- **Hot Reload**: changes save to `~/.dsh/agent-router/state.json` and apply immediately without restarting DSH.
+
+## Profile YAML Configuration (Optional)
+
+You can also set base overrides in your profile's `cordis.patch.yml`:
 
 ```yaml
 - id: agent-router

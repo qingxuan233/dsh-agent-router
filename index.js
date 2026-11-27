@@ -32,6 +32,7 @@ import {
   RouterStore,
   routeKey,
 } from './lib/ledger.js'
+import { TYPERT } from './lib/typert.host.js'
 import {
   cleanupIsolatedWorktree,
   createIsolatedWorktree,
@@ -227,19 +228,92 @@ export function apply(ctx, raw) {
   }
 }
 
+function sanitizeConfigInput(input, baseConfig) {
+  const src = input && typeof input === 'object' ? input : {}
+  const preferBackend = typeof src.preferBackend === 'string' ? src.preferBackend : baseConfig.preferBackend
+  const autoEscalate = typeof src.autoEscalate === 'boolean' ? src.autoEscalate : baseConfig.autoEscalate
+  const cooldownMs = Math.max(5000, Number(src.cooldownMs ?? baseConfig.cooldownMs))
+  const defaultTimeoutMs = Math.max(10_000, Number(src.defaultTimeoutMs ?? baseConfig.defaultTimeoutMs))
+  const mergedTiers = mergeTierPolicies(baseConfig.tiers)
+  if (src.tiers && typeof src.tiers === 'object') {
+    for (const tier of TIERS) {
+      const t = src.tiers[tier]
+      if (!t || typeof t !== 'object') continue
+      mergedTiers[tier] = {
+        ...mergedTiers[tier],
+        preferBackend: typeof t.preferBackend === 'string' ? t.preferBackend : mergedTiers[tier].preferBackend,
+        escalateTo: t.escalateTo === null || TIERS.includes(t.escalateTo) ? t.escalateTo : mergedTiers[tier].escalateTo,
+        dsh: Array.isArray(t.dsh)
+          ? t.dsh.filter(x => x && typeof x.provider === 'string' && x.provider.trim() && typeof x.model === 'string' && x.model.trim())
+            .map(x => ({
+              provider: x.provider.trim(),
+              model: x.model.trim(),
+              ...(typeof x.reasoningEffort === 'string' && x.reasoningEffort.trim() ? { reasoningEffort: x.reasoningEffort.trim() } : {}),
+              ...(typeof x.note === 'string' && x.note.trim() ? { note: x.note.trim() } : {}),
+            }))
+          : mergedTiers[tier].dsh,
+        cli: Array.isArray(t.cli)
+          ? t.cli.filter(x => x && SUPPORTED_CLIS.includes(x.backend))
+            .map(x => ({
+              backend: x.backend,
+              ...(typeof x.model === 'string' && x.model.trim() ? { model: x.model.trim() } : {}),
+              ...(typeof x.effort === 'string' && x.effort.trim() ? { effort: x.effort.trim() } : {}),
+              ...(typeof x.note === 'string' && x.note.trim() ? { note: x.note.trim() } : {}),
+            }))
+          : mergedTiers[tier].cli,
+      }
+    }
+  }
+  return { preferBackend, autoEscalate, cooldownMs, defaultTimeoutMs, tiers: mergedTiers }
+}
+
+async function listDetailedCatalog(ctx) {
+  const llm = ctx.get?.('llm')
+  if (!llm || typeof llm.listProviders !== 'function') return []
+  const out = []
+  try {
+    const providers = llm.listProviders() || []
+    for (const p of providers) {
+      let models = []
+      if (typeof llm.listModels === 'function') {
+        try {
+          const list = await llm.listModels(p.id)
+          if (Array.isArray(list)) {
+            models = list.map(m => ({
+              id: m.id,
+              name: m.name || m.id,
+              efforts: Array.isArray(m.reasoning?.efforts) ? m.reasoning.efforts.map(e => e.id) : [],
+            }))
+          }
+        } catch {}
+      }
+      out.push({ id: p.id, name: p.name || p.id, models })
+    }
+  } catch {}
+  return out
+}
+
 function install(ctx, raw) {
   const settings = raw !== null && typeof raw === 'object' ? raw : {}
-  const policies = mergeTierPolicies(settings.tiers)
-  const cooldownMs = Math.max(1000, Number(settings.cooldownMs ?? DEFAULT_COOLDOWN_MS))
-  const defaultTimeoutMs = Math.max(10_000, Number(settings.defaultTimeoutMs ?? 300_000))
-  const defaultAutoEscalate = settings.autoEscalate !== false
-  const defaultPreferBackend = typeof settings.preferBackend === 'string' ? settings.preferBackend : 'auto'
+  const baseConfig = {
+    preferBackend: typeof settings.preferBackend === 'string' ? settings.preferBackend : 'auto',
+    autoEscalate: settings.autoEscalate !== false,
+    cooldownMs: Math.max(1000, Number(settings.cooldownMs ?? DEFAULT_COOLDOWN_MS)),
+    defaultTimeoutMs: Math.max(10_000, Number(settings.defaultTimeoutMs ?? 300_000)),
+    tiers: mergeTierPolicies(settings.tiers),
+  }
   const store = new RouterStore({
     filePath: settings.ledgerFile,
     maxRuns: settings.maxRuns ?? DEFAULT_MAX_RUNS,
-    cooldownMs,
+    cooldownMs: baseConfig.cooldownMs,
     logger: ctx.logger,
   })
+  const currentConfig = () => {
+    const uiOverride = store.getConfig()
+    const resolved = uiOverride ? sanitizeConfigInput(uiOverride, baseConfig) : baseConfig
+    store.cooldownMs = resolved.cooldownMs
+    return resolved
+  }
 
   // Track DSH native subagent completions back into the ledger
   ctx.on?.('subagent/end', (info) => {
@@ -312,16 +386,17 @@ function install(ctx, raw) {
     async execute(args, exec) {
       const caller = exec.agent
       if (!caller) throw new Error(`${PLAN_TOOL} requires a calling agent`)
+      const cfg = currentConfig()
       const classification = classifyTask({ task: args.task, tier: args.tier, domain: args.domain })
       const plan = await buildCandidates({
         ctx,
         caller,
         tier: classification.tier,
-        preferBackend: args.prefer_backend || defaultPreferBackend,
-        policies,
+        preferBackend: args.prefer_backend || cfg.preferBackend,
+        policies: cfg.tiers,
         store,
       })
-      const policy = policies[classification.tier]
+      const policy = cfg.tiers[classification.tier]
       return {
         classification,
         policyLabel: policy.label,
@@ -392,9 +467,10 @@ function install(ctx, raw) {
         tier: args.tier,
         domain: args.domain,
       })
-      const preferBackend = args.backend || defaultPreferBackend
-      const allowEscalate = args.auto_escalate ?? defaultAutoEscalate
-      const timeoutMs = args.timeout_ms ?? defaultTimeoutMs
+      const cfg = currentConfig()
+      const preferBackend = args.backend || cfg.preferBackend
+      const allowEscalate = args.auto_escalate ?? cfg.autoEscalate
+      const timeoutMs = args.timeout_ms ?? cfg.defaultTimeoutMs
       const permissionMode = args.permission_mode || (classification.tier === 'T4' ? 'read-only' : 'workspace-write')
 
       const tryTier = async (tierName, escalatedFrom = null) => {
@@ -403,7 +479,7 @@ function install(ctx, raw) {
           caller,
           tier: tierName,
           preferBackend,
-          policies,
+          policies: cfg.tiers,
           store,
         })
         if (plan.candidates.length === 0) {
@@ -546,7 +622,7 @@ function install(ctx, raw) {
 
       let outcome = await tryTier(classification.tier, null)
       if (!outcome.ok && allowEscalate) {
-        const escTier = policies[classification.tier]?.escalateTo ?? nextEscalationTier(classification.tier)
+        const escTier = cfg.tiers[classification.tier]?.escalateTo ?? nextEscalationTier(classification.tier)
         if (escTier) {
           outcome = await tryTier(escTier, classification.tier)
         }
@@ -635,7 +711,7 @@ function install(ctx, raw) {
         cwd: workCwd,
         model: run.model || undefined,
         resumeSessionId: run.sessionId,
-        timeoutMs: args.timeout_ms ?? defaultTimeoutMs,
+        timeoutMs: args.timeout_ms ?? currentConfig().defaultTimeoutMs,
         signal: exec.signal,
       })
 
@@ -707,7 +783,10 @@ function install(ctx, raw) {
         stats: store.stats(),
         recentRuns: store.listRuns(args.limit ?? 10),
         tierSummary: Object.fromEntries(
-          TIERS.map(t => [t, { label: policies[t].label, preferBackend: policies[t].preferBackend, escalateTo: policies[t].escalateTo }]),
+          TIERS.map((t) => {
+            const cur = currentConfig().tiers[t]
+            return [t, { label: cur.label, preferBackend: cur.preferBackend, escalateTo: cur.escalateTo }]
+          }),
         ),
       }
     },
@@ -729,4 +808,56 @@ function install(ctx, raw) {
       ].join('\n')
     },
   })
+
+  // Expose Typert RPC service so the Plugin Detail page (client.js) can view & edit live routing rules
+  const rpcService = {
+    async getState() {
+      const config = currentConfig()
+      return {
+        config,
+        hasCustomOverride: store.getConfig() !== null,
+        catalog: await listDetailedCatalog(ctx),
+        localClis: probeLocalClis(),
+        cooldowns: store.activeCooldowns(),
+        stats: store.stats(),
+        recentRuns: store.listRuns(15),
+      }
+    },
+    async saveConfig(args) {
+      const next = sanitizeConfigInput(args?.config ?? args, baseConfig)
+      store.setConfig(next)
+      store.cooldownMs = next.cooldownMs
+      return { ok: true, config: next }
+    },
+    async resetConfig() {
+      store.clearConfig()
+      const config = currentConfig()
+      return { ok: true, config }
+    },
+    async clearCooldowns(args) {
+      const cleared = store.clearCooldowns(args?.key)
+      return { ok: true, cleared }
+    },
+  }
+  Object.defineProperty(rpcService, 'typertRemote', {
+    configurable: false,
+    enumerable: false,
+    writable: false,
+    value: {
+      service: rpcService,
+      serviceKey: 'dsh-agent-router',
+      namespace: 'dsh-agent-router',
+    },
+  })
+  if (typeof ctx.provide === 'function') {
+    ctx.provide('dsh-agent-router', rpcService)
+  }
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['typert'], (typertCtx) => {
+      const registry = typertCtx.typert
+      if (registry && typeof registry.getPackage === 'function' && !registry.getPackage('dsh-agent-router', 'host')) {
+        registry.register?.(TYPERT)
+      }
+    })
+  }
 }

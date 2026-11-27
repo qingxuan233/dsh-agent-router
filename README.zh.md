@@ -41,9 +41,18 @@ dsh plugin --profile desktop add link:D:/69559/Documents/deepseek-harness/defaul
 
 或者在 DSH 界面 **插件 → 添加插件 → 本地目录** 中选择 `dsh-agent-router` 目录，随后重启 DSH 生效。
 
-## 自定义路由配置
+## 在 DSH 插件详情页可视化配置（推荐）
 
-可在 profile 的 `cordis.patch.yml` 中按需覆盖默认配置：
+打开 DSH 侧栏 **插件 → 已安装 → dsh-agent-router**（插件详情页），即可直接可视化维护路由：
+
+- **T1–T4 难度路由表编辑**：切换 T1/T2/T3/T4 标签页，对 DSH 原生模型链与本地 CLI 链进行**上移/下移调整优先级、删除或新增**；
+- **实时模型目录联动**：自动拉取当前 DSH `ctx.llm` 已注册的提供方、模型与推理档位供下拉选择；
+- **全局策略与熔断管理**：切换默认执行端倾向、失败自动升阶开关、冷却/超时时长，并支持一键清除冷却状态；
+- **即时生效**：点击「保存配置」写入 `~/.dsh/agent-router/state.json` 并热更新，**无需重启 DSH**，也可随时一键「恢复默认策略」。
+
+## 通过 profile 配置文件覆盖（可选）
+
+也可以在 profile 的 `cordis.patch.yml` 中预置默认覆盖项：
 
 ```yaml
 - id: agent-router
