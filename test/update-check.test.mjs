@@ -17,7 +17,12 @@ const INSTALLED = {
 }
 
 function jsonResponse(version) {
-  return { ok: true, status: 200, json: async () => ({ name: 'dsh-agent-router', version }) }
+  const text = JSON.stringify({ name: 'dsh-agent-router', version })
+  return {
+    ok: true,
+    status: 200,
+    json: async () => ({ encoding: 'base64', content: Buffer.from(text).toString('base64') }),
+  }
 }
 
 test('compareVersions handles releases, prereleases, and invalid input', () => {
@@ -37,12 +42,17 @@ test('compareVersions handles releases, prereleases, and invalid input', () => {
 
 test('checkForUpdate reports a newer GitHub version with an executable command', async () => {
   resetUpdateCache()
+  let requested = ''
   const res = await checkForUpdate({
     installed: INSTALLED,
     source: SOURCE,
     now: () => 1_000,
-    fetchImpl: async () => jsonResponse('1.6.1'),
+    fetchImpl: async (url) => {
+      requested = String(url)
+      return jsonResponse('1.6.1')
+    },
   })
+  assert.match(requested, /^https:\/\/api\.github\.com\/repos\/qingxuan233\/dsh-agent-router\/contents\/package\.json/)
   assert.equal(res.ok, true)
   assert.equal(res.currentVersion, '1.6.0')
   assert.equal(res.latestVersion, '1.6.1')
