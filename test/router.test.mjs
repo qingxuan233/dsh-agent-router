@@ -2157,3 +2157,35 @@ test('testPlan RPC classifies against the active custom tier map', async () => {
   }
 })
 
+test('tier entries keep unknown fields across normalization and preset switches', () => {
+  const normalized = normalizeTierEntries({
+    T1: {
+      name: '快速',
+      label: '旧名',
+      role: 'normal',
+      minScore: 0,
+      maxScore: 2,
+      futureFlag: true,
+      futureUi: { collapsed: true },
+    },
+    T3: { name: '深度', role: 'normal', minScore: 2, maxScore: null },
+    T4: { name: '审查', role: 'review' },
+  }, { authoritative: true })
+
+  assert.equal(normalized.tiers.T1.futureFlag, true)
+  assert.deepEqual(normalized.tiers.T1.futureUi, { collapsed: true })
+  assert.equal(normalized.tiers.T1.label, undefined)
+  assert.equal(normalized.tiers.T1.name, '快速')
+
+  const rebuilt = buildBaseConfig({
+    configVersion: CONFIG_VERSION,
+    tierLayout: 'custom',
+    tiers: normalized.tiers,
+  })
+  assert.equal(rebuilt.tiers.T1.futureFlag, true)
+
+  const preset = applyTierLayoutPreset(normalized.tiers, 'compact')
+  assert.equal(preset.T1.futureFlag, true, 'preset switch keeps extras for the same tier id')
+  assert.equal(preset.T1.futureUi.collapsed, true)
+})
+

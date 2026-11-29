@@ -771,9 +771,33 @@ window.__ModuleLoader__.load({
       return cleanText(entry?.name, MAX_TIER_NAME) || cleanText(entry?.label, MAX_TIER_NAME) || id
     }
 
+    const KNOWN_TIER_KEYS = new Set([
+      'name', 'label', 'description', 'role', 'minScore', 'maxScore',
+      'preferBackend', 'escalateTo', 'dsh', 'cli',
+    ])
+    const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+
+    /**
+     * Keep forward-compatible fields that this build does not know about, so a
+     * newer config saved by a newer build is not silently downgraded. `label` is a
+     * v1 alias that is migrated into `name` and therefore not preserved.
+     * @param {unknown} raw
+     * @returns {Record<string, unknown>}
+     */
+    function pickTierExtras(raw) {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+      const extras = {}
+      for (const [key, value] of Object.entries(raw)) {
+        if (KNOWN_TIER_KEYS.has(key) || UNSAFE_OBJECT_KEYS.has(key)) continue
+        extras[key] = value
+      }
+      return extras
+    }
+
     function normalizeOne(id, raw, fallback, issues) {
       const base = (fallback && fallback[id]) || SKELETON_BY_ID[id] || {}
       const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+      const extras = pickTierExtras(src)
       const roleRaw = src.role === 'review' ? 'review' : (src.role === 'normal' ? 'normal' : base.role)
       const role = roleRaw === 'review' ? 'review' : 'normal'
       const name = entryName({ name: src.name ?? src.label ?? base.name }, id)
@@ -797,6 +821,7 @@ window.__ModuleLoader__.load({
       }
       const escalateTo = src.escalateTo !== undefined ? src.escalateTo : base.escalateTo
       return {
+        ...extras,
         name,
         description,
         role,
@@ -1120,6 +1145,7 @@ window.__ModuleLoader__.load({
         const existing = current[meta.id]
         const seed = existing || fallbackSeed
         next[meta.id] = {
+          ...(existing ? pickTierExtras(existing) : {}),
           ...meta,
           ...(seed ? {
             preferBackend: seed.preferBackend,
