@@ -2189,3 +2189,26 @@ test('tier entries keep unknown fields across normalization and preset switches'
   assert.equal(preset.T1.futureUi.collapsed, true)
 })
 
+test('review intent yields to mutating action verbs', () => {
+  const reviewOnly = classifyTask({ task: 'Review the git diff for security issues' })
+  assert.equal(reviewOnly.domain, 'review')
+  assert.equal(reviewOnly.tier, 'T4')
+
+  const fixAfterReview = classifyTask({ task: 'Fix the bug found in the review' })
+  assert.notEqual(fixAfterReview.domain, 'review')
+  assert.notEqual(fixAfterReview.tier, 'T4')
+
+  const reviewAndRefactor = classifyTask({ task: 'Review and refactor the router module' })
+  assert.equal(reviewAndRefactor.domain, 'code')
+
+  const zhFix = classifyTask({ task: '审计并修复安全漏洞' })
+  assert.equal(zhFix.domain, 'code')
+
+  const zhReview = classifyTask({ task: '请评审这段代码' })
+  assert.equal(zhReview.domain, 'review')
+
+  // Negated mutations do not cancel review intent.
+  const negated = classifyTask({ task: 'Review the diff, do not modify anything' })
+  assert.equal(negated.domain, 'review')
+})
+

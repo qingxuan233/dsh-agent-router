@@ -148,7 +148,7 @@ Without any config change the original four tiers still apply:
 | **T3 Hard** | normal | 3 – no limit | cross-module refactors, complex algorithms, deep debugging | Frontier reasoning models or `claude opus`, balanced DSH/CLI. |
 | **T4 Review** | review | excluded from score mapping | code review, security audit, cross-validation | Heterogeneous-family read-only/plan CLIs to avoid self-review. |
 
-Classification uses review/code/research intent, hard-engineering keywords, task length, checklist size, and referenced file count. Negated hard signals and pasted code/log blocks are ignored, domain-specific weights keep read-only research lighter, and low confidence near the next normal-tier boundary promotes when several complexity signals agree (default remains T2→T3). Output includes `tier`, `tierName`, `confidence`, `confidenceScore`, and explainable `signals`/`reasons`.
+Classification uses review/code/research intent, hard-engineering keywords, task length, checklist size, and referenced file count. Negated hard signals and pasted code/log blocks are ignored, domain-specific weights keep read-only research lighter, and low confidence near the next normal-tier boundary promotes when several complexity signals agree (default remains T2→T3). Review intent only applies when the task contains no mutating action verb (fix / implement / update / remove, etc.), so “fix the bug found in review” is routed as a normal coding task; use an explicit review tier when you want a read-only pass. Output includes `tier`, `tierName`, `confidence`, `confidenceScore`, and explainable `signals`/`reasons`.
 
 ### Tier layout presets
 

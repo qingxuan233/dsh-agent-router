@@ -148,7 +148,7 @@ dsh plugin --profile desktop add link:/path/to/dsh-agent-router
 | **T3 复杂攻坚** | normal | 3 – 无上限 | 跨模块重构、复杂算法、深水区排错 | 旗舰推理模型或 `claude opus`，DSH 与 CLI 均衡。 |
 | **T4 审查验收** | review | 不参与分数映射 | 代码审查、安全审计、交叉验收 | 默认异构模型家族的只读/计划模式 CLI，避免自审自。 |
 
-定级依据包括 review/code/research 意图、复杂工程关键词、任务长度、清单条目数与引用文件数；会忽略否定词后的复杂信号和代码块/日志中的关键词，按领域使用不同权重。置信度较低、接近下一普通档边界且多个复杂度信号一致时会升到下一档（默认仍是 T2→T3）；输出含 `tier`、`tierName`、`confidence`、`confidenceScore` 与可解释的 `signals`/`reasons`。
+定级依据包括 review/code/research 意图、复杂工程关键词、任务长度、清单条目数与引用文件数；会忽略否定词后的复杂信号和代码块/日志中的关键词，按领域使用不同权重。审查意图仅在任务不含写操作动词（如 fix / implement / update / 删除）时生效，例如「修复 review 里发现的问题」会按普通编码任务处理；需要只读审查时请显式指定审查档或把请求写成纯审查。置信度较低、接近下一普通档边界且多个复杂度信号一致时会升到下一档（默认仍是 T2→T3）；输出含 `tier`、`tierName`、`confidence`、`confidenceScore` 与可解释的 `signals`/`reasons`。
 
 ### 档位模板
 
