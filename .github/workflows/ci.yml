@@ -23,7 +23,7 @@ jobs:
       - name: Read the supported host matrix
         id: matrix
         run: |
-          echo "hosts=$(node -e "const c=require('./compatibility.json');process.stdout.write(JSON.stringify(c.supportedHosts.map(h=>h.version)))")" >> "$GITHUB_OUTPUT"
+          echo "hosts=$(node -e 'const c=require("./compatibility.json");process.stdout.write(JSON.stringify(c.supportedHosts.map(h=>h.version)))')" >> "$GITHUB_OUTPUT"
 
   verify:
     timeout-minutes: 20
@@ -79,5 +79,5 @@ jobs:
           DSH_BIN: dsh
         run: |
           npm pack
-          spec="file:${GITHUB_WORKSPACE}/$(node -e "const p=require('./package.json');process.stdout.write(p.name+'-'+p.version+'.tgz')")"
+          spec="file:${GITHUB_WORKSPACE}/$(node -e 'const p=require("./package.json");process.stdout.write(p.name+"-"+p.version+".tgz")')"
           DSH_PLUGIN_SPEC="$spec" npm run smoke:dsh
