@@ -311,6 +311,8 @@ node node_modules/dsh-agent-router/scripts/doctor-install.mjs --profile desktop 
 
 ## Scope and non-goals
 
+Coexistence rules (namespaces, storage, graceful degradation) plus the deliberately rejected items and the directions that belong in separate plugins are documented in [docs/BOUNDARIES.md](docs/BOUNDARIES.md).
+
 **Fits**
 
 - Routing between DSH native models and local agent CLIs by difficulty.

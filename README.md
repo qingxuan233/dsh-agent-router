@@ -311,6 +311,8 @@ node node_modules/dsh-agent-router/scripts/doctor-install.mjs --profile desktop 
 
 ## 适用边界（明确不做什么）
 
+与其他插件的命名空间、存储与降级约定，以及本轮未采纳项和应拆为独立插件的方向，统一记录在 [docs/BOUNDARIES.md](docs/BOUNDARIES.md)。
+
 **适用**
 
 - 在 DSH 中按难度分配 DSH 原生模型 / 本机 Agent CLI。

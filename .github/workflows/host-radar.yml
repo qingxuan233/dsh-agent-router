@@ -1,0 +1,72 @@
+name: Host radar
+
+# Weekly check for a newer DSH host release. It only opens/updates an issue; it
+# never publishes, tags, or changes the support matrix automatically.
+
+on:
+  schedule:
+    - cron: '17 2 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  radar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Compare the recommended host with npm
+        id: compare
+        run: |
+          recommended=$(node -e "process.stdout.write(require('./compatibility.json').recommendedHost)")
+          latest=$(npm view @deepseek-ai/dsh version 2>/dev/null || true)
+          prerelease=$(npm view @deepseek-ai/dsh dist-tags.next 2>/dev/null || true)
+          echo "recommended=${recommended}" >> "$GITHUB_OUTPUT"
+          echo "latest=${latest}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=${prerelease}" >> "$GITHUB_OUTPUT"
+          if [ -z "$latest" ]; then
+            echo "status=unavailable" >> "$GITHUB_OUTPUT"
+          elif [ "$latest" = "$recommended" ]; then
+            echo "status=current" >> "$GITHUB_OUTPUT"
+          else
+            echo "status=newer" >> "$GITHUB_OUTPUT"
+          fi
+          echo "recommended=$recommended latest=$latest next=$prerelease"
+      - name: Report the result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ steps.compare.outputs.status }}
+          RECOMMENDED: ${{ steps.compare.outputs.recommended }}
+          LATEST: ${{ steps.compare.outputs.latest }}
+          NEXT: ${{ steps.compare.outputs.prerelease }}
+        run: |
+          if [ "$STATUS" = "unavailable" ]; then
+            echo "::warning::Could not read @deepseek-ai/dsh from npm; skipping this run."
+            exit 0
+          fi
+          if [ "$STATUS" = "current" ]; then
+            echo "Recommended host ${RECOMMENDED} is still the latest release."
+            exit 0
+          fi
+          title="Host radar: DSH ${LATEST} is newer than recommended ${RECOMMENDED}"
+          body=$(printf '%s\n' \
+            "The weekly host check found a newer DSH release." \
+            "" \
+            "- recommendedHost: \`${RECOMMENDED}\` (compatibility.json)" \
+            "- latest: \`${LATEST}\`" \
+            "- next dist-tag: \`${NEXT:-n/a}\`" \
+            "" \
+            "This is informational. Verify the Loader matrix, update compatibility.json and the README table intentionally, and bump the plugin version only when the new baseline is validated.")
+          existing=$(gh issue list --state open --search 'Host radar in:title' --json number --jq '.[0].number' 2>/dev/null || true)
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body" --label host-radar \
+              || gh issue create --title "$title" --body "$body"
+          fi
