@@ -1,0 +1,7 @@
+# Default owners for everything in the repository.
+* @qingxuan233
+
+# Release workflow, package metadata, and market artifacts need maintainer review.
+/.github/workflows/ @qingxuan233
+/package.json @qingxuan233
+/market/ @qingxuan233

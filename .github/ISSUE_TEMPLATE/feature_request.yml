@@ -1,0 +1,59 @@
+name: Feature request
+description: Propose a capability or behavior improvement
+title: '[Feature]: '
+labels: ['enhancement']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the problem first, then the idea. Check `docs/RELEASE.md` and
+        open issues to see whether it is already planned.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What workflow is painful or impossible today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What should the plugin do? Include config/tool/UI shape if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Scope
+      options:
+        - Routing / classification
+        - Tier configuration
+        - Settings UI
+        - CLI integration
+        - DSH integration / packaging
+        - Documentation / developer experience
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: breaking
+    attributes:
+      label: Would this change existing user-visible behavior?
+      options:
+        - 'No'
+        - 'Yes (needs a migration or release note)'
+        - 'Unsure'
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and discussions first.
+          required: true

@@ -6,8 +6,16 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -25,3 +33,5 @@ jobs:
         run: npm test
       - name: Release and packaging gate
         run: npm run release:check
+      - name: Plugin activation and DSH load smoke
+        run: npm run smoke:dsh

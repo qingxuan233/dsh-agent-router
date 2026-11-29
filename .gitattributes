@@ -1,0 +1,10 @@
+# Normalize text files in the repository, keep binaries intact.
+* text=auto
+
+*.svg text
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.tgz binary
+*.zip binary

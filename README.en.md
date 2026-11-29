@@ -4,6 +4,7 @@
 
 **Route each task to the right model: one router for DSH native subagents and local agent CLIs**
 
+[![CI](https://github.com/qingxuan233/dsh-agent-router/actions/workflows/ci.yml/badge.svg)](https://github.com/qingxuan233/dsh-agent-router/actions/workflows/ci.yml)
 [![Node](https://img.shields.io/badge/node-%3E%3D24.9.0-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![DSH](https://img.shields.io/badge/DSH-0.2.2--rc.x-4f46e5)](https://github.com/deepseek-ai/deepseek-harness)
 [![dependencies](https://img.shields.io/badge/runtime%20dependencies-0-0ea5e9)](#development--verification)
@@ -260,6 +261,26 @@ npm run market:index   # regenerate the local market index
 ```
 
 > This repository only performs local verification and artifact generation. `npm publish`, tagging, and market index deployment require explicit maintainer approval. See [docs/RELEASE.md](docs/RELEASE.md).
+
+### Repository layout
+
+| Path | Purpose |
+|---|---|
+| `index.js` | Host entry: `apply` / `inject` / tool registration |
+| `lib/` | Router core: classification, tiers, config, candidates, sessions, ledger |
+| `lib/router/rpc.js` | RPC service exposed to the browser client |
+| `client/src/` | Browser bundle sources; `client.js` is generated |
+| `scripts/` | Build, verification, market index, smoke tests |
+| `test/` | `node --test` suites (unit, CLI fixtures, contract e2e) |
+| `docs/` | Architecture detail, release process, marketplace copy |
+| `market/` | Generated marketplace index and icons |
+
+### Contributing
+
+- Setup, the four gates, and commit conventions are in [CONTRIBUTING.md](CONTRIBUTING.md).
+- Release history is in [CHANGELOG.md](CHANGELOG.md).
+- Report security issues privately via [SECURITY.md](SECURITY.md); do not open a public issue.
+- Community standards are in [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 ---
 

@@ -4,6 +4,7 @@
 
 **按任务难度把工作分给对的模型：DSH 原生子智能体 + 本机 Agent CLI 的统一路由器**
 
+[![CI](https://github.com/qingxuan233/dsh-agent-router/actions/workflows/ci.yml/badge.svg)](https://github.com/qingxuan233/dsh-agent-router/actions/workflows/ci.yml)
 [![Node](https://img.shields.io/badge/node-%3E%3D24.9.0-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![DSH](https://img.shields.io/badge/DSH-0.2.2--rc.x-4f46e5)](https://github.com/deepseek-ai/deepseek-harness)
 [![dependencies](https://img.shields.io/badge/runtime%20dependencies-0-0ea5e9)](#开发与验证)
@@ -260,6 +261,26 @@ npm run market:index   # 生成本地市场索引 market/index.json
 ```
 
 > 当前仓库只做本地校验与产物生成；`npm publish`、打 tag、市场索引上线等对外发布动作需维护者人工确认。发布清单见 [docs/RELEASE.md](docs/RELEASE.md)。
+
+### 仓库结构
+
+| 路径 | 说明 |
+|---|---|
+| `index.js` | Host 入口：`apply` / `inject` / 工具注册 |
+| `lib/` | 路由核心：定级、档位、配置、候选、会话、账本 |
+| `lib/router/rpc.js` | 暴露给浏览器端的 RPC 服务 |
+| `client/src/` | 浏览器 bundle 源码；`client.js` 是构建产物 |
+| `scripts/` | 构建、校验、市场索引、冒烟测试 |
+| `test/` | `node --test` 测试（单元、CLI fixture、契约 E2E） |
+| `docs/` | 架构细节、发布流程、市场文案 |
+| `market/` | 生成的市场索引与图标 |
+
+### 参与贡献
+
+- 开发环境、四道门禁与提交规范见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+- 变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+- 安全问题请通过 [SECURITY.md](SECURITY.md) 的私有渠道报告，不要公开提交漏洞细节。
+- 社区行为准则见 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。
 
 ---
 

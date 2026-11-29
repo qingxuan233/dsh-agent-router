@@ -9,18 +9,32 @@ permissions:
   contents: read
   id-token: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           registry-url: 'https://registry.npmjs.org'
+      - name: Check tag matches package version
+        run: |
+          node -e "const p=require('./package.json');const t=process.env.GITHUB_REF_NAME.replace(/^v/,'');if(p.version!==t){console.error('tag '+t+' != package '+p.version);process.exit(1)}"
       - name: Verify manifest & unit tests
         run: npm run verify && npm test
+      - name: Release and packaging gate
+        run: npm run release:check
+      - name: Plugin activation smoke
+        run: npm run smoke:dsh
       - name: Publish to npm
         run: npm publish --provenance --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Verify published version
+        run: npm view "dsh-agent-router@${GITHUB_REF_NAME#v}" version

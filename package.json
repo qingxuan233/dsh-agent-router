@@ -64,6 +64,7 @@
     "market:index": "node scripts/generate-market-index.mjs",
     "verify": "node scripts/verify-manifest.mjs",
     "release:check": "node scripts/verify-release.mjs",
+    "ci": "npm run verify && npm test && npm run release:check && npm run smoke:dsh",
     "prepublishOnly": "npm run verify && npm test && npm run release:check"
   },
   "dsh": {

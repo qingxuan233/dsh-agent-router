@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/qingxuan233/dsh-agent-router/security/advisories/new
+    about: Report security issues privately. Do not open a public issue.
+  - name: Release process and checklist
+    url: https://github.com/qingxuan233/dsh-agent-router/blob/main/docs/RELEASE.md
+    about: Gates, versioning, and publishing steps for maintainers.
+  - name: Configuration and troubleshooting
+    url: https://github.com/qingxuan233/dsh-agent-router#readme
+    about: Read the diagnostics and troubleshooting section before filing a bug.

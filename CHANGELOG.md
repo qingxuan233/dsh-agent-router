@@ -1,0 +1,100 @@
+# Changelog
+
+All notable changes to this project are documented here.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and
+the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Releases before `1.7.0` are documented in the git history.
+
+## [Unreleased]
+
+## [1.8.0] - 2026-11-29
+
+### Changed
+
+- Review intent now requires a review request **without** an un-negated mutating
+  action verb. Tasks such as “fix the bug found in review” stay on a normal tier
+  instead of being routed to the read-only review tier.
+- Importing or saving a config now repairs recoverable problems (overlapping
+  ranges, duplicate names, invalid routes, invalid escalation targets, invalid
+  ids, tier-count truncation, empty maps) and reports them as warnings. Only
+  unrecoverable problems, such as a map without any normal tier, are rejected.
+  Profile and legacy `state.json` loading share the same rules.
+- Removing the review role from a tier assigns it a valid range after the highest
+  normal tier instead of `[0, ∞)`, which used to overlap other tiers and block
+  saving.
+
+### Added
+
+- Unknown tier-level fields are preserved across normalization, saves, and tier
+  layout switches, so configs written by newer builds are not silently
+  downgraded.
+- `saveConfig` returns an optional `warnings` array; the Settings page shows
+  auto-fixes after save, import, and preset changes.
+- `smoke:dsh` now activates the packaged entry and asserts the four tools, the
+  full RPC surface, and a live `testPlan` call before composing the DSH config.
+
+### Fixed
+
+- `maxScore: null` is treated as an explicit “no upper bound” instead of
+  inheriting the previous bound; the compact preset’s top tier is really
+  unbounded after normalization.
+- A layout with a single normal tier is scored as `standard` instead of `light`.
+- An explicit `escalateTo: null` is honored by plan, dispatch, and subagent
+  failover instead of escalating to the next tier.
+- Escalating into a review tier keeps the review tier’s read-only permission.
+- `testPlan` classifies with the active tier map, resolves tier ids/names, and
+  uses the correct tier band.
+- Explicit review-tier classification reports a review score instead of the
+  object-key index.
+
+### Documentation
+
+- README (zh/en) documents the review-intent rule and the repair-vs-block
+  behavior for imports.
+- `docs/RELEASE_CHECKLIST.md` became a snapshot that points to `docs/RELEASE.md`
+  as the living checklist; historical 1.3.0 plan documents are marked archived.
+
+## [1.7.2] - 2026-11-29
+
+### Fixed
+
+- Explicit `null` tier bounds survive normalization; `undefined`/empty still
+  inherit.
+- Single-tier layouts score as `standard`.
+- Explicit `escalateTo: null` is respected during escalation.
+- `testPlan` uses the active tier map and resolves tier names.
+- Escalation into a review tier runs read-only.
+- Explicit review-tier scoring no longer depends on object key order.
+
+## [1.7.1] - 2026-11-29
+
+### Fixed
+
+- `repairRanges` narrows an unbounded previous tier instead of only raising the
+  next tier’s lower bound, so repaired tier maps no longer overlap.
+- Review-tier selection uses sorted tier order instead of object key order when
+  several review tiers exist.
+
+## [1.7.0] - 2026-11-29
+
+### Added
+
+- Configurable difficulty tiers (`config.tiers`, `config.tierLayout`), tier
+  layout presets (default four-tier, compact three-tier, fast two-tier), tier
+  add/remove, per-tier names, descriptions, score ranges, and escalation targets.
+- `configVersion: 2` with automatic in-memory migration from version 1
+  (`label` → `name`, T4 treated as the review tier, missing metadata filled,
+  unknown top-level fields preserved).
+- Settings page tier editor with templates, add/remove, score-range advanced
+  settings, and validation.
+
+### Changed
+
+- The fixed four-tier wording was replaced by configurable tiers across README
+  (zh/en), tool output, and diagnostics. Defaults remain T1–T4.
+
+## Earlier releases
+
+Versions before `1.7.0` (0.x through 1.6.0) predate this changelog. Use
+`git log --oneline --decorate` and `docs/` snapshots for their history.
