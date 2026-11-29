@@ -1003,7 +1003,7 @@
                 testResult
                   ? h('div', { className: 'dar-list' },
                       h('div', { className: 'dar-sub' },
-                        testResult.classification?.tier + ' (' + (testResult.policyLabel || '') + ') · ' + (testResult.classification?.domain || '') + ' — ' + (testResult.classification?.reasons || []).join('; ')),
+                        testResult.classification?.tier + ' (' + (testResult.policyLabel || '') + ') · ' + (testResult.classification?.domain || '') + ' · confidence=' + (testResult.classification?.confidence || '?') + ' — ' + (testResult.classification?.reasons || []).join('; ')),
                       h('div', { className: 'dar-badges' },
                         (testResult.candidates || []).map((c, idx) => h('span', { key: idx + ':' + c.key, className: 'dar-badge ' + (idx === 0 ? 'ok' : 'off') },
                           (idx + 1) + '. ' + c.key))))

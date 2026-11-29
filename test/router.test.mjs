@@ -81,6 +81,38 @@ test('classifyTask assigns T1-T4 accurately from task text and respects explicit
   assert.equal(nextEscalationTier('T4'), null)
 })
 
+test('classifier dampens negated and pasted-code keyword hits with explainable signals', () => {
+  const negated = classifyTask({ task: 'No security vulnerabilities; just summarize the diff' })
+  assert.equal(negated.domain, 'research')
+  assert.equal(negated.tier, 'T1')
+  assert.ok(!negated.signals.some(signal => signal.id === 'hard'))
+  assert.ok(negated.reasons.some(reason => reason.includes('lightweight')))
+
+  const fenced = classifyTask({ task: 'Explain this failure:\n```\nfatal: deadlock in concurrency layer\n```' })
+  assert.equal(fenced.tier, 'T1')
+  assert.ok(!fenced.signals.some(signal => signal.id === 'hard'))
+  assert.ok(fenced.signals.some(signal => signal.id === 'code_block' && signal.delta === 0))
+})
+
+test('classifier applies domain weights and uses low confidence to promote near the T3 boundary', () => {
+  const code = classifyTask({ task: 'Explain the concurrency architecture', domain: 'code' })
+  const research = classifyTask({ task: 'Explain the concurrency architecture', domain: 'research' })
+  assert.equal(code.tier, 'T3')
+  assert.equal(research.tier, 'T2')
+  assert.ok(code.score > research.score)
+  assert.ok(Number.isFinite(code.confidenceScore))
+  assert.ok(code.signals.some(signal => signal.id === 'hard' && signal.delta > 0))
+
+  const boundary = classifyTask({
+    task: 'Implement updates for src/a.js, src/b.js, src/c.js, src/d.js ' + 'x'.repeat(1520),
+  })
+  assert.equal(boundary.tier, 'T3')
+  assert.equal(boundary.promoted, true)
+  assert.equal(boundary.tierBeforePromotion, 'T2')
+  assert.equal(boundary.confidence, 'low')
+  assert.ok(boundary.reasons.some(reason => reason.includes('promoted to T3')))
+})
+
 test('mergeTierPolicies merges custom tier overrides without erasing sibling tiers', () => {
   const merged = mergeTierPolicies({
     T1: {

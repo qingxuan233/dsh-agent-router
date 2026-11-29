@@ -145,7 +145,7 @@ dsh plugin --profile desktop add link:/path/to/dsh-agent-router
 | **T3 困难** | 跨模块重构、复杂算法、深水区排错 | 旗舰推理模型或 `claude opus`，DSH 与 CLI 均衡。 |
 | **T4 审查** | 代码审查、安全审计、交叉验收 | 默认异构模型家族的只读/计划模式 CLI，避免自审自。 |
 
-定级依据包括：review/code/research 意图、复杂工程关键词、任务长度、清单条目数、引用文件数；输出含 `confidence` 与可解释 `reasons`。
+定级依据包括 review/code/research 意图、复杂工程关键词、任务长度、清单条目数与引用文件数；会忽略否定词后的复杂信号和代码块/日志中的关键词，按领域使用不同权重，置信度较低且多个复杂度信号一致时会从 T2 升到 T3；输出含 `confidence`、`confidenceScore` 与可解释的 `signals`/`reasons`。
 
 ---
 

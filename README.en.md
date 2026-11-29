@@ -145,7 +145,7 @@ The provider must already be **registered in DSH `ctx.llm`** and able to list mo
 | **T3 Hard** | cross-module refactors, complex algorithms, deep debugging | Frontier reasoning models or `claude opus`, balanced DSH/CLI. |
 | **T4 Review** | code review, security audit, cross-validation | Heterogeneous-family read-only/plan CLIs to avoid self-review. |
 
-Classification uses review/code/research intent, hard-engineering keywords, task length, checklist size, and referenced file count; the result includes `confidence` and explainable `reasons`.
+Classification uses review/code/research intent, hard-engineering keywords, task length, checklist size, and referenced file count. Negated hard signals and pasted code/log blocks are ignored, domain-specific weights keep read-only research lighter, and low confidence near the T2/T3 boundary promotes to T3; output includes `confidence`, `confidenceScore`, and explainable `signals`/`reasons`.
 
 ---
 
