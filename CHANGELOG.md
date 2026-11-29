@@ -8,6 +8,20 @@ Releases before `1.7.0` are documented in the git history.
 
 ## [Unreleased]
 
+## [1.9.3] - 2026-11-29
+
+### Fixed
+
+- `npm run release:check` now parses both `npm pack --dry-run --json` shapes:
+  the array printed by npm 11 and the object keyed by package name printed by
+  npm 12. The release workflow installs `npm@latest`, so npm 12 made the old
+  `JSON.parse` throw and failed `prepublishOnly` before any upload happened.
+
+### Notes
+
+- 1.9.1 and 1.9.2 were tagged but never published; their release runs failed
+  in `prepublishOnly`. 1.9.3 supersedes them.
+
 ## [1.9.2] - 2026-11-29
 
 ### Fixed

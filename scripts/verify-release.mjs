@@ -20,6 +20,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { compareSemver } from './generate-market-index.mjs'
+import { parsePackOutput } from './pack-output.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const readJson = (rel) => JSON.parse(readFileSync(join(root, rel), 'utf8'))
@@ -86,7 +87,7 @@ assert.equal(current.engines?.dsh, pkg.engines.dsh, 'current market version engi
 
 // 6. Packaging: dry-run the real tarball contents
 const rawPack = execSync('npm pack --dry-run --json', { cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 })
-const pack = JSON.parse(rawPack.slice(rawPack.indexOf('[')))
+const pack = parsePackOutput(rawPack)
 assert.equal(pack.length, 1, 'npm pack must produce exactly one tarball')
 const tarball = pack[0]
 assert.ok(tarball.filename.includes(pkg.version), `tarball filename must include ${pkg.version}`)

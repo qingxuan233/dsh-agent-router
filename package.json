@@ -1,6 +1,6 @@
 {
   "name": "dsh-agent-router",
-  "version": "1.9.2",
+  "version": "1.9.3",
   "description": "Multi-agent orchestration and difficulty-based model router for DeepSeek Harness: route tasks by configurable difficulty tiers (default T1-T4) across native DSH subagents and local CLIs (Claude Code, Codex, Gemini, OpenCode, Antigravity) with capability-aware filtering, adaptive CLI selection, opt-in local models, health cooldowns, classified failover, live run status, feedback/eval, session lifecycle, config presets with portable import/export, metrics export, worktree locking, auto-escalation, async CLI queue, and Git worktree diff/merge isolation.",
   "license": "MIT",
   "author": "liwenzhi <695598532@qq.com>",
@@ -55,11 +55,11 @@
   ],
   "scripts": {
     "build:client": "node scripts/build-client.mjs",
-    "test": "node --test --test-isolation=none test/router.test.mjs test/cli-fixtures.test.mjs test/e2e.test.mjs test/update-check.test.mjs test/profile-mount.test.mjs",
+    "test": "node --test --test-isolation=none test/router.test.mjs test/cli-fixtures.test.mjs test/e2e.test.mjs test/update-check.test.mjs test/profile-mount.test.mjs test/pack-output.test.mjs",
     "test:cli-smoke": "node --test --test-isolation=none test/cli-integration.mjs",
     "test:cli-fixtures": "node --test --test-isolation=none test/cli-fixtures.test.mjs",
     "test:e2e": "node --test --test-isolation=none test/e2e.test.mjs",
-    "test:coverage": "node --test --experimental-test-coverage --test-isolation=none test/router.test.mjs test/cli-fixtures.test.mjs test/e2e.test.mjs test/update-check.test.mjs test/profile-mount.test.mjs",
+    "test:coverage": "node --test --experimental-test-coverage --test-isolation=none test/router.test.mjs test/cli-fixtures.test.mjs test/e2e.test.mjs test/update-check.test.mjs test/profile-mount.test.mjs test/pack-output.test.mjs",
     "smoke:dsh": "node scripts/smoke-dsh.mjs",
     "profile:check": "node scripts/profile-maintenance.mjs check",
     "profile:repair": "node scripts/profile-maintenance.mjs repair",
