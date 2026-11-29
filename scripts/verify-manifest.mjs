@@ -97,14 +97,12 @@ for (const file of [
   'scripts/profile-maintenance.mjs',
   'scripts/smoke-dsh.mjs',
   'scripts/eval-routing.mjs',
+  'scripts/run-tests.mjs',
   'scripts/verify-manifest.mjs',
   'scripts/verify-release.mjs',
-  'test/router.test.mjs',
-  'test/cli-integration.mjs',
-  'test/cli-fixtures.test.mjs',
-  'test/e2e.test.mjs',
-  'test/update-check.test.mjs',
-  'test/profile-mount.test.mjs',
+  ...readdirSync(join(root, 'test'))
+    .filter((entry) => entry.endsWith('.mjs'))
+    .map((entry) => join('test', entry)),
 ]) {
   execFileSync(process.execPath, ['--check', join(root, file)], { stdio: 'inherit' })
 }

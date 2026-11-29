@@ -89,6 +89,34 @@ dsh plugin --profile desktop add link:/path/to/dsh-agent-router
 - 新装或修复注册：在仓库根执行 `npm run profile:install -- --profile desktop --spec "github:qingxuan233/dsh-agent-router#main"`。该命令会执行 `pnpm add` 并写入 `dsh.profile.bundles`，等价于 DSH 插件页的标准 bundle 安装。
 - 注意：`dsh plugin --profile desktop add ...` 只写入依赖，**不会**登记 `dsh.profile.bundles`；单用它在当前 DSH 版本下不会形成标准 bundle 挂载。
 
+### 离线安装（无外网或内网机器）
+
+```bash
+# 1. 在可联网的机器上打包（产物包含运行所需全部文件，插件没有运行时依赖）
+npm pack
+
+# 2. 把 dsh-agent-router-<version>.tgz 复制到目标机器，再安装
+dsh plugin --profile desktop add file:/absolute/path/dsh-agent-router-<version>.tgz
+
+# 3. 登记标准 bundle（等价于从插件页安装）
+node node_modules/dsh-agent-router/scripts/profile-maintenance.mjs install --profile desktop --spec "file:/absolute/path/dsh-agent-router-<version>.tgz"
+```
+
+目标机器仍需已安装 Node.js `>= 24.9.0` 与兼容的 DSH。请使用 `file:` 而不是 `link:`，`link:` 只适用于本机开发。
+
+### 让 AI 助手代装
+
+需要把安装交给能执行命令的 AI 助手时，把下面整段贴给它，并替换其中的路径与 profile 名：
+
+```text
+请在 DSH profile "desktop" 中安装 dsh-agent-router，遵守以下约束：
+1. 先确认 DSH 已完全退出，并备份 profile 的 package.json 与 cordis.patch.yml。
+2. 使用标准 bundle 安装，不要手工粘贴 `- insert:` 块，也不要改 profile 中与本插件无关的依赖或配置。
+3. 执行：node <仓库绝对路径>/scripts/profile-maintenance.mjs install --profile desktop --spec "file:<tarball 绝对路径>"
+4. 安装后执行 node <仓库绝对路径>/scripts/profile-maintenance.mjs check，确认 state=ok、bundleRegistered=true 且没有 manual inserts。
+5. 报告改动过的文件与备份位置；不要读取或输出任何 token。
+```
+
 ---
 
 ## 配置

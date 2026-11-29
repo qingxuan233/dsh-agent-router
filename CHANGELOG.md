@@ -8,6 +8,27 @@ Releases before `1.7.0` are documented in the git history.
 
 ## [Unreleased]
 
+## [1.9.4] - 2026-11-29
+
+### Added
+
+- `scripts/run-tests.mjs` is the single test entry point: it runs every
+  `test/*.test.mjs` suite in its own process with a 10-minute per-suite timeout
+  (`DSH_TEST_SUITE_TIMEOUT_MS` overrides it) and aggregates the exit code. Both
+  `npm test` and `npm run test:coverage` use it.
+- README (zh/en) documents offline installation from an `npm pack` tarball and a
+  copy-paste prompt for letting an AI assistant perform the install.
+
+### Fixed
+
+- The run ledger now quarantines a corrupt `state.json` to
+  `state.json.corrupt-<timestamp>` instead of throwing or silently discarding
+  it, so the plugin starts with empty state while the damaged file stays for
+  inspection.
+- Ledger writes retry the atomic rename on Windows `EPERM`/`EBUSY`/`EACCES` and
+  fall back to an in-place write, matching the resilience other DSH plugins use
+  when antivirus or indexers briefly lock the file. Temp files are removed.
+
 ## [1.9.3] - 2026-11-29
 
 ### Fixed

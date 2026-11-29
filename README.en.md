@@ -89,6 +89,34 @@ This plugin must be installed as a **standard bundle**: the dependency is listed
 - Fresh install or registration fix: from the repo, run `npm run profile:install -- --profile desktop --spec "github:qingxuan233/dsh-agent-router#main"`. It runs `pnpm add` and writes `dsh.profile.bundles`, matching a standard bundle install from the DSH plugin page.
 - Note: `dsh plugin --profile desktop add ...` only writes the dependency and does **not** register `dsh.profile.bundles`; on its own it does not create a standard bundle mount in current DSH builds.
 
+### Offline install (air-gapped or restricted network)
+
+```bash
+# 1. Pack on a machine with network access (the tarball contains every runtime file; the plugin has no runtime dependencies)
+npm pack
+
+# 2. Copy dsh-agent-router-<version>.tgz to the target machine, then install
+dsh plugin --profile desktop add file:/absolute/path/dsh-agent-router-<version>.tgz
+
+# 3. Register the standard bundle (equivalent to installing from the plugin page)
+node node_modules/dsh-agent-router/scripts/profile-maintenance.mjs install --profile desktop --spec "file:/absolute/path/dsh-agent-router-<version>.tgz"
+```
+
+The target machine still needs Node.js `>= 24.9.0` and a compatible DSH. Use `file:` rather than `link:`; `link:` is for local development only.
+
+### Let an AI assistant install it
+
+Paste the block below into an assistant that can run commands, replacing the paths and profile name:
+
+```text
+Install dsh-agent-router into DSH profile "desktop" with these constraints:
+1. Confirm DSH has fully exited, and back up the profile's package.json and cordis.patch.yml first.
+2. Use a standard bundle install; do not paste `- insert:` blocks by hand, and do not change dependencies or settings in the profile that are unrelated to this plugin.
+3. Run: node <repo absolute path>/scripts/profile-maintenance.mjs install --profile desktop --spec "file:<absolute tarball path>"
+4. Then run node <repo absolute path>/scripts/profile-maintenance.mjs check and confirm state=ok, bundleRegistered=true, and no manual inserts.
+5. Report every changed file and the backup location; never read or print any token.
+```
+
 ---
 
 ## Configuration
