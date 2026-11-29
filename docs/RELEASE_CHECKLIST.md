@@ -36,7 +36,7 @@
 
 - [ ] 确认发布版本号：直接 `1.6.0`，还是先出 `1.6.0-rc.1`。
 - [ ] 确认是否打 `v1.6.0` tag（打 tag 属于对外发布动作，需明确授权）。
-- [ ] 评审 `README.md`、`README.en.md`、`README.zh.md` 的能力与版本描述是否与 1.6.0 一致。
+- [ ] 评审 `README.md`、`README.en.md` 的能力与版本描述是否与 1.6.0 一致。
 - [ ] 评审 `locale/en.json`、`locale/zh.json`、`locale/ja.json` 的市场文案（索引直接使用）。
 - [ ] 确认 `dshhub.capabilities` / `dshhub.permissions` 是否需随新增 RPC（共 13 个）调整；当前未新增工具，仅新增 RPC。
 - [ ] 决定 `docs/DETAIL.ja.md` 是否需要非英文/非日文的正式文案（当前为预览图 + 日文 locale）。
