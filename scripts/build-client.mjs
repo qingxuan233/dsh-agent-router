@@ -38,6 +38,7 @@ export function renderClient() {
     read('client/src/00-prelude.js'),
     inlineModule('lib/rpc-contract.js'),
     inlineModule('lib/model-score.js'),
+    inlineModule('lib/tier-presets.js'),
     inlineModule('lib/route-edit.js'),
     inlineModule('lib/diagnose-fallback.js'),
     read('client/src/10-apply.js'),

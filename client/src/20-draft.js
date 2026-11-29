@@ -4,11 +4,14 @@
           const clis = state?.localClis || {}
           const cliModels = state?.cliModels || {}
 
-          for (const tier of TIERS) {
+          for (const tier of Object.keys(next.tiers || {})) {
+            if (!next.tiers[tier]) continue
+            const band = tierBand(tier, next.tiers)
+            const scoringTier = tierKeyForScoring(tier, next.tiers)
             const scored = []
             for (const p of catalog) {
               for (const m of p.models || []) {
-                const s = scoreModelForTier(m.id, tier)
+                const s = scoreModelForTier(m.id, scoringTier)
                 if (s > -50) scored.push({ provider: p.id, model: m.id, score: s })
               }
             }
@@ -22,9 +25,9 @@
             }
 
             const matchedCli = []
-            const order = tier === 'T1'
+            const order = band === 'light'
               ? ['gemini', 'antigravity', 'claude', 'opencode', 'codex']
-              : (tier === 'T2'
+              : (band === 'standard'
                 ? ['codex', 'antigravity', 'opencode', 'claude', 'gemini']
                 : ['claude', 'antigravity', 'codex', 'gemini', 'opencode'])
             for (const b of order) {
@@ -33,15 +36,15 @@
               let pickedModel = ''
               if (avail.length > 0) {
                 const ranked = avail
-                  .map((mid) => ({ mid, score: scoreModelForTier(mid, tier) }))
+                  .map((mid) => ({ mid, score: scoreModelForTier(mid, scoringTier) }))
                   .sort((a, b2) => b2.score - a.score)
                 pickedModel = ranked[0]?.mid || ''
               }
               matchedCli.push({
                 backend: b,
                 ...(pickedModel ? { model: pickedModel } : {}),
-                ...(b === 'claude' && tier === 'T1' ? { effort: 'low' } : {}),
-                ...(b === 'claude' && (tier === 'T3' || tier === 'T4') ? { effort: 'high' } : {}),
+                ...(b === 'claude' && band === 'light' ? { effort: 'low' } : {}),
+                ...(b === 'claude' && (band === 'heavy' || band === 'review') ? { effort: 'high' } : {}),
               })
             }
             if (matchedCli.length > 0) {
@@ -50,4 +53,3 @@
           }
           return next
         }
-

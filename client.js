@@ -11,7 +11,6 @@ window.__ModuleLoader__.load({
     const PACKAGE = 'dsh-agent-router'
     const ROW_ID = 'agent-router'
     const SLOT_KEY = PACKAGE + '#' + ROW_ID
-    const TIERS = ['T1', 'T2', 'T3', 'T4']
     const PRESET_NAMES = ['safe', 'cost', 'quality']
     const CLI_BACKENDS = ['claude', 'codex', 'gemini', 'opencode', 'antigravity']
     const PREFER_OPTIONS = ['auto', 'dsh', 'cli', 'claude', 'codex', 'gemini', 'opencode', 'antigravity']
@@ -58,7 +57,7 @@ window.__ModuleLoader__.load({
 
     const DICT_EN = {
       section_title: 'Difficulty Routing & Multi-Agent Config',
-      section_subtitle: 'Configure T1-T4 model routing chains, failure escalation, and local CLI priorities. Saves take effect immediately.',
+      section_subtitle: 'Configure difficulty tiers, their model routing chains, failure escalation, and local CLI priorities. Saves take effect immediately.',
       refresh: 'Refresh',
       loading: 'Loading router configuration…',
       load_error: 'Failed to load router state: {error}',
@@ -70,7 +69,7 @@ window.__ModuleLoader__.load({
       cli_missing: 'Not found',
       stats_title: 'Routing Ledger',
       stats_line: 'Total: {total} · Succeeded: {succeeded} · Running: {running} · Failed: {failed} · Escalated: {escalated}',
-      subagent_sel_warn: 'DSH subagent-model-selection is disabled: native subagents are locked to the active session model. Enable subagent-model-selection-settings in DSH to let T1–T4 switch DSH models freely (external CLIs are unaffected).',
+      subagent_sel_warn: 'DSH subagent-model-selection is disabled: native subagents are locked to the active session model. Enable subagent-model-selection-settings in DSH to let tiers switch DSH models freely (external CLIs are unaffected).',
       auto_fill_btn: 'Auto-Match Live Models',
       auto_fill_ok: 'Matched live DSH & CLI models into draft — review and click Save Configuration.',
       route_ok: 'Ready',
@@ -102,14 +101,14 @@ window.__ModuleLoader__.load({
       recent_empty: 'No routed tasks recorded yet.',
       recent_toggle_show: 'Show',
       recent_toggle_hide: 'Hide',
-      summary_line: 'T1–T4 routing · {prefer} · {clis}/{totalClis} CLIs ready · {total} runs',
+      summary_line: 'Tier routing · {prefer} · {clis}/{totalClis} CLIs ready · {total} runs',
       cooldowns_title: 'Circuit-Breaker Cooldowns',
       cooldowns_none: 'All routes healthy (no active cooldowns)',
       clear_cooldowns: 'Clear cooldowns',
       cooldown_item: '{key} ({sec}s left): {reason}',
       global_title: 'Global Policy',
       prefer_backend: 'Default backend preference',
-      auto_escalate: 'Auto-escalate on tier failure (T1 → T2 → T3)',
+      auto_escalate: 'Auto-escalate to the configured next tier on failure',
       budget_guard: 'Budget guard via dsh-cost-meter (prefer low-cost/CLI near limit)',
       peak_avoidance: 'Avoid DeepSeek-family routes during 2x peak pricing hours',
       adaptive_ranking: 'Adaptive routing via historical EWMA latency & success rates',
@@ -152,7 +151,7 @@ window.__ModuleLoader__.load({
       cost_peak_off: 'Off-peak',
       cooldown_sec: 'Cooldown duration (sec)',
       timeout_sec: 'CLI timeout (sec)',
-      tier_section_title: 'Difficulty Tier Routing Matrix (T1–T4)',
+      tier_section_title: 'Difficulty Tier Routing Matrix',
       tier_T1_name: 'T1 · Light / Search',
       tier_T2_name: 'T2 · Standard / Code',
       tier_T3_name: 'T3 · Hard / Architecture',
@@ -160,6 +159,35 @@ window.__ModuleLoader__.load({
       tier_prefer: 'Tier backend preference',
       tier_escalate: 'Escalate on failure to',
       escalate_none: 'None (top tier)',
+      tier_layout_label: 'Tier layout',
+      tier_layout_default: '4 tiers',
+      tier_layout_compact: '3 tiers',
+      tier_layout_fast: '2 tiers',
+      tier_layout_confirm: 'Switch to the "{name}" layout? Tiers with the same id keep their model chains.',
+      tier_layout_applied: 'Applied the "{name}" layout — review and click Save Configuration.',
+      tier_layout_hint: 'Presets only change tier names and score ranges; model chains are kept when the tier id matches.',
+      tier_name_label: 'Tier name',
+      tier_desc_label: 'What this tier handles',
+      tier_desc_placeholder: 'e.g. search, summaries, small edits',
+      tier_review_badge: 'Review tier',
+      tier_advanced: 'Advanced: score range',
+      tier_range_min: 'Minimum score',
+      tier_range_max: 'Maximum score',
+      tier_unbounded: 'No upper limit',
+      tier_range_hint: 'Scores are internal difficulty numbers; most users never need to change them.',
+      tier_role_review_label: 'Use this tier for review/audit tasks',
+      tier_add_title: 'Add tier',
+      tier_add_name_placeholder: 'New tier name (e.g. Quick fixes)',
+      tier_template_blank: 'Blank normal tier',
+      tier_template_light: 'Light tasks',
+      tier_template_standard: 'Standard tasks',
+      tier_template_heavy: 'Hard tasks',
+      tier_template_review: 'Review tier',
+      tier_add_btn: 'Add tier',
+      tier_remove_btn: 'Delete tier',
+      tier_remove_confirm: 'Delete tier "{name}"? Its routes will be removed from the draft.',
+      tier_remove_last_error: 'Keep at least one normal (non-review) tier.',
+      tier_validation_failed: 'Please fix the tier settings first.',
       dsh_routes_title: 'DSH Native Model Chain (ordered by priority)',
       dsh_routes_hint: 'Tried top to bottom within this tier; drag the handle to reorder. If a route fails, the next healthy candidate is attempted.',
       dsh_routes_empty: 'No DSH models configured for this tier.',
@@ -215,7 +243,7 @@ window.__ModuleLoader__.load({
 
     const DICT_ZH = {
       section_title: '难度分级与多智能体路由配置',
-      section_subtitle: '按 T1–T4 任务难度维护 DSH 模型链、本地 CLI 优先级、熔断冷却与失败升阶，保存后立即生效。',
+      section_subtitle: '按任务难度维护档位、DSH 模型链、本地 CLI 优先级、熔断冷却与失败升阶，保存后立即生效。',
       refresh: '刷新状态',
       loading: '正在加载路由器配置…',
       load_error: '加载路由状态失败：{error}',
@@ -227,7 +255,7 @@ window.__ModuleLoader__.load({
       cli_missing: '未检测到',
       stats_title: '调度账本统计',
       stats_line: '总计: {total} · 成功: {succeeded} · 运行中: {running} · 失败: {failed} · 自动升阶: {escalated}',
-      subagent_sel_warn: 'DSH 当前未开启 subagent-model-selection：原生子智能体仅能沿用主会话当前模型。如需让 T1–T4 自由切换不同 DSH 模型，请在 DSH 配置中开启 subagent-model-selection-settings（外部 CLI 不受此限制）。',
+      subagent_sel_warn: 'DSH 当前未开启 subagent-model-selection：原生子智能体仅能沿用主会话当前模型。如需让各档位自由切换不同 DSH 模型，请在 DSH 配置中开启 subagent-model-selection-settings（外部 CLI 不受此限制）。',
       auto_fill_btn: '从本机已注册模型智能匹配',
       auto_fill_ok: '已按本机可用模型与 CLI 自动生成草稿，请检查后点击「保存配置」。',
       route_ok: '可用',
@@ -259,14 +287,14 @@ window.__ModuleLoader__.load({
       recent_empty: '暂无调度记录。',
       recent_toggle_show: '展开',
       recent_toggle_hide: '收起',
-      summary_line: 'T1–T4 路由 · {prefer} · {clis}/{totalClis} 个 CLI 就绪 · 累计 {total} 次调度',
+      summary_line: '多档位路由 · {prefer} · {clis}/{totalClis} 个 CLI 就绪 · 累计 {total} 次调度',
       cooldowns_title: '熔断冷却状态',
       cooldowns_none: '全部路由健康（当前无冷却项）',
       clear_cooldowns: '清除全部冷却',
       cooldown_item: '{key}（剩余 {sec}s）：{reason}',
       global_title: '全局策略',
       prefer_backend: '默认执行端倾向',
-      auto_escalate: '同档全部失败时自动升阶重试（T1 → T2 → T3）',
+      auto_escalate: '同档全部失败时自动升到配置的下一档重试',
       budget_guard: '联动 dsh-cost-meter 预算告警：接近或超预算时优先低价/本地 CLI 路由',
       peak_avoidance: '联动峰谷计价：DeepSeek 2× 高峰时段优先非 DeepSeek / 本地 CLI',
       adaptive_ranking: '自适应排序：依据历史 EWMA 延迟与成功率动态微调同档优先级',
@@ -309,7 +337,7 @@ window.__ModuleLoader__.load({
       cost_peak_off: '当前非高峰',
       cooldown_sec: '失败冷却时长（秒）',
       timeout_sec: '外部 CLI 超时（秒）',
-      tier_section_title: '难度分级路由表（T1–T4）',
+      tier_section_title: '难度档位路由表',
       tier_T1_name: 'T1 · 轻量检索/摘要',
       tier_T2_name: 'T2 · 标准编码/单测',
       tier_T3_name: 'T3 · 困难架构/排错',
@@ -317,6 +345,35 @@ window.__ModuleLoader__.load({
       tier_prefer: '本档执行端倾向',
       tier_escalate: '失败后升阶目标',
       escalate_none: '无（最高档）',
+      tier_layout_label: '档位方案',
+      tier_layout_default: '默认四档',
+      tier_layout_compact: '精简三档',
+      tier_layout_fast: '极速两档',
+      tier_layout_confirm: '切换到「{name}」？同 id 的档位会保留原有模型链。',
+      tier_layout_applied: '已切换到「{name}」方案，请检查后点击「保存配置」。',
+      tier_layout_hint: '方案只调整档位名称与分数区间；同 id 档位的模型链保持不变。',
+      tier_name_label: '档位名称',
+      tier_desc_label: '这档负责什么',
+      tier_desc_placeholder: '例如：搜索、摘要、小改动',
+      tier_review_badge: '审查类档位',
+      tier_advanced: '进阶设置：分数区间',
+      tier_range_min: '最低分',
+      tier_range_max: '最高分',
+      tier_unbounded: '无上限',
+      tier_range_hint: '分数是内部难度值，普通用户通常不需要修改。',
+      tier_role_review_label: '把这一档用于审查/验收任务',
+      tier_add_title: '新增档位',
+      tier_add_name_placeholder: '新档位名称（例如：快速修复）',
+      tier_template_blank: '空白普通档',
+      tier_template_light: '轻量任务',
+      tier_template_standard: '标准任务',
+      tier_template_heavy: '困难任务',
+      tier_template_review: '审查档',
+      tier_add_btn: '新增档位',
+      tier_remove_btn: '删除档位',
+      tier_remove_confirm: '删除档位「{name}」？该档的模型链会从草稿中移除。',
+      tier_remove_last_error: '至少需要保留一个普通（非审查）档位。',
+      tier_validation_failed: '请先修正档位配置。',
       dsh_routes_title: 'DSH 原生模型优先级列表（自上而下依次尝试）',
       dsh_routes_hint: '同档内自上而下依次尝试；拖拽左侧手柄可调整顺序，失败时自动顺延下一个健康候选。',
       dsh_routes_empty: '本档尚未配置 DSH 原生模型。',
@@ -498,10 +555,12 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Score a live DSH model ID for suitability in tier T1-T4.
+     * Score a live DSH model ID for suitability in a tier.
+     * Accepts either a canonical T1-T4 key or a capability band
+     * (`light`/`standard`/`heavy`/`review`), so custom tier ids work unchanged.
      * Enables zero-config out-of-the-box routing on any user's `ctx.llm` catalog.
      * @param {string} modelId
-     * @param {'T1'|'T2'|'T3'|'T4'} tier
+     * @param {'T1'|'T2'|'T3'|'T4'|'light'|'standard'|'heavy'|'review'} tier
      * @param {string|null} [parentModel]
      */
     function scoreModelForTier(modelId, tier, parentModel = null) {
@@ -510,27 +569,562 @@ window.__ModuleLoader__.load({
       const isLight = /flash|eco|mini|lite|nano|haiku|fast|small|low\b/.test(m)
       const isCoding = /code|coder|codex|sonnet|chat|medium|dev/.test(m)
       const isHeavy = /pro\b|opus|reasoner|thinking|xhigh|high\b|max\b|r1\b|o3\b|orchestrator|hydrogen/.test(m)
+      const band = tier === 'T1' || tier === 'light'
+        ? 'light'
+        : (tier === 'T3' || tier === 'heavy'
+          ? 'heavy'
+          : (tier === 'T4' || tier === 'review' ? 'review' : 'standard'))
       let score = 0
-      if (tier === 'T1') {
+      if (band === 'light') {
         if (isLight) score += 30
         if (/eco|lite|mini|haiku|low\b/.test(m)) score += 10
         if (m === 'deepseek-chat') score += 20
         if (isHeavy) score -= 25
-      } else if (tier === 'T2') {
+      } else if (band === 'standard') {
         if (isCoding) score += 25
         if (isLight && !/lite|nano|low\b/.test(m)) score += 10
         if (m === 'deepseek-chat') score += 20
         if (/xhigh|opus/.test(m)) score -= 10
-      } else if (tier === 'T3') {
+      } else if (band === 'heavy') {
         if (isHeavy) score += 30
         if (isLight && !/high/.test(m)) score -= 20
-      } else if (tier === 'T4') {
+      } else if (band === 'review') {
         if (isHeavy) score += 25
         if (isCoding) score += 10
         if (parentModel && modelFamilyOf(modelId) !== modelFamilyOf(parentModel)) score += 20
         if (isLight && !/high/.test(m)) score -= 15
       }
       return score
+    }
+
+    /**
+     * Configurable difficulty tier metadata, layout presets, normalization, and
+     * helper lookups shared by the Host and the browser UI.
+     *
+     * Zero imports by design so `scripts/build-client.mjs` can inline this module
+     * verbatim into the committed `client.js` artifact.
+     *
+     * @module dsh-agent-router/lib/tier-presets
+     */
+
+    const TIER_ID_RE = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/
+    const MAX_TIERS = 10
+    const MAX_TIER_NAME = 40
+    const DEFAULT_TIER_LAYOUT = 'default'
+    const TIER_ROLES = Object.freeze(['normal', 'review'])
+    const PREFER_BACKENDS = Object.freeze(['auto', 'dsh', 'cli', 'claude', 'codex', 'gemini', 'opencode', 'antigravity'])
+    const TIER_CLI_BACKENDS = Object.freeze(['claude', 'codex', 'gemini', 'opencode', 'antigravity'])
+
+    const BAND_SCORE_KEY = Object.freeze({ light: 'T1', standard: 'T2', heavy: 'T3', review: 'T4' })
+
+    function round(value, digits = 2) {
+      const factor = 10 ** digits
+      return Math.round(value * factor) / factor
+    }
+
+    function clone(value) {
+      if (Array.isArray(value)) return value.map(clone)
+      if (value && typeof value === 'object') {
+        const out = {}
+        for (const [k, v] of Object.entries(value)) out[k] = clone(v)
+        return out
+      }
+      return value
+    }
+
+    function cleanText(value, limit = Infinity) {
+      if (typeof value !== 'string') return ''
+      const text = value.trim()
+      return text.length > limit ? text.slice(0, limit) : text
+    }
+
+    /** Default four-tier skeleton. Route chains are attached by `lib/defaults.js`. */
+    const DEFAULT_TIER_SKELETON = Object.freeze([
+      Object.freeze({
+        id: 'T1',
+        name: '轻量检索',
+        description: '搜索、总结、格式转换等小任务',
+        role: 'normal',
+        minScore: 0,
+        maxScore: 1.5,
+      }),
+      Object.freeze({
+        id: 'T2',
+        name: '标准开发',
+        description: '常规编码、单元测试、普通修复',
+        role: 'normal',
+        minScore: 1.5,
+        maxScore: 3,
+      }),
+      Object.freeze({
+        id: 'T3',
+        name: '复杂攻坚',
+        description: '架构设计、跨模块重构、疑难排错',
+        role: 'normal',
+        minScore: 3,
+        maxScore: null,
+      }),
+      Object.freeze({
+        id: 'T4',
+        name: '审查验收',
+        description: '代码审查、安全审计、交叉验证',
+        role: 'review',
+        minScore: null,
+        maxScore: null,
+      }),
+    ])
+
+    /** Ready-made tier layouts offered to non-technical users. */
+    const TIER_LAYOUT_PRESETS = Object.freeze({
+      default: Object.freeze({
+        label: '默认四档',
+        description: '轻量 / 标准 / 复杂 / 审查',
+        tiers: Object.freeze(DEFAULT_TIER_SKELETON.map(entry => ({ ...entry }))),
+      }),
+      compact: Object.freeze({
+        label: '精简三档',
+        description: '轻量 / 标准 / 审查',
+        tiers: Object.freeze([
+          { id: 'T1', name: '快速处理', description: '搜索、总结、格式转换等小任务', role: 'normal', minScore: 0, maxScore: 2 },
+          { id: 'T2', name: '标准开发', description: '常规编码、单测、普通修复与较复杂任务', role: 'normal', minScore: 2, maxScore: null },
+          { id: 'T4', name: '审查验收', description: '代码审查、安全审计、交叉验证', role: 'review', minScore: null, maxScore: null },
+        ]),
+      }),
+      fast: Object.freeze({
+        label: '极速两档',
+        description: '快速 / 深度（审查任务走最高档）',
+        tiers: Object.freeze([
+          { id: 'T1', name: '快速处理', description: '日常小任务，优先低成本快速模型', role: 'normal', minScore: 0, maxScore: 2.5 },
+          { id: 'T3', name: '深度攻坚', description: '复杂实现、架构设计、疑难排错', role: 'normal', minScore: 2.5, maxScore: null },
+        ]),
+      }),
+    })
+
+    const SKELETON_BY_ID = Object.freeze(Object.fromEntries(DEFAULT_TIER_SKELETON.map(entry => [entry.id, entry])))
+
+    function coerceScore(value, fallback = null) {
+      if (value === null || value === undefined || value === '') return fallback
+      const n = Number(value)
+      if (!Number.isFinite(n) || n < 0) return fallback
+      return round(n)
+    }
+
+    function coerceMaxScore(value, minScore, fallback = null) {
+      if (value === null || value === undefined || value === '') return fallback
+      const n = Number(value)
+      if (!Number.isFinite(n) || n <= minScore) return fallback
+      return round(n)
+    }
+
+    /**
+     * Filter and normalize a DSH route array. Invalid entries are dropped.
+     * @param {unknown} list
+     * @param {Array<Record<string, any>>} [fallback]
+     */
+    function sanitizeDshRoutes(list, fallback = []) {
+      if (!Array.isArray(list)) return fallback.map(route => ({ ...route }))
+      const out = []
+      for (const item of list) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+        const provider = cleanText(item.provider)
+        const model = cleanText(item.model)
+        if (!provider || !model) continue
+        const route = { provider, model }
+        const effort = cleanText(item.reasoningEffort)
+        if (effort) route.reasoningEffort = effort
+        const note = cleanText(item.note)
+        if (note) route.note = note
+        out.push(route)
+      }
+      return out
+    }
+
+    /**
+     * Filter and normalize a local CLI route array. Unknown backends are dropped.
+     * @param {unknown} list
+     * @param {Array<Record<string, any>>} [fallback]
+     */
+    function sanitizeCliRoutes(list, fallback = []) {
+      if (!Array.isArray(list)) return fallback.map(route => ({ ...route }))
+      const out = []
+      for (const item of list) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+        const backend = cleanText(item.backend)
+        if (!TIER_CLI_BACKENDS.includes(backend)) continue
+        const route = { backend }
+        const model = cleanText(item.model)
+        if (model) route.model = model
+        const effort = cleanText(item.effort)
+        if (effort) route.effort = effort
+        const note = cleanText(item.note)
+        if (note) route.note = note
+        out.push(route)
+      }
+      return out
+    }
+
+    function entryName(entry, id) {
+      return cleanText(entry?.name, MAX_TIER_NAME) || cleanText(entry?.label, MAX_TIER_NAME) || id
+    }
+
+    function normalizeOne(id, raw, fallback, issues) {
+      const base = (fallback && fallback[id]) || SKELETON_BY_ID[id] || {}
+      const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+      const roleRaw = src.role === 'review' ? 'review' : (src.role === 'normal' ? 'normal' : base.role)
+      const role = roleRaw === 'review' ? 'review' : 'normal'
+      const name = entryName({ name: src.name ?? src.label ?? base.name }, id)
+      const description = cleanText(src.description ?? base.description, 160)
+      const minScore = role === 'review' ? null : coerceScore(src.minScore, coerceScore(base.minScore, 0))
+      const maxScore = role === 'review'
+        ? null
+        : coerceMaxScore(src.maxScore, minScore, coerceMaxScore(base.maxScore, minScore, null))
+      const preferBackend = PREFER_BACKENDS.includes(src.preferBackend)
+        ? src.preferBackend
+        : (PREFER_BACKENDS.includes(base.preferBackend) ? base.preferBackend : 'auto')
+      const dshRaw = src.dsh !== undefined ? src.dsh : base.dsh
+      const cliRaw = src.cli !== undefined ? src.cli : base.cli
+      const dsh = sanitizeDshRoutes(dshRaw, [])
+      const cli = sanitizeCliRoutes(cliRaw, [])
+      if (Array.isArray(dshRaw) && dsh.length < dshRaw.length) {
+        issues.push(`档位「${name}」有 ${dshRaw.length - dsh.length} 条 DSH 路由缺少 provider/model，已忽略`)
+      }
+      if (Array.isArray(cliRaw) && cli.length < cliRaw.length) {
+        issues.push(`档位「${name}」有 ${cliRaw.length - cli.length} 条 CLI 路由后端无效，已忽略`)
+      }
+      const escalateTo = src.escalateTo !== undefined ? src.escalateTo : base.escalateTo
+      return {
+        name,
+        description,
+        role,
+        minScore,
+        maxScore,
+        preferBackend,
+        escalateTo: escalateTo === null ? null : (typeof escalateTo === 'string' ? escalateTo : undefined),
+        dsh,
+        cli,
+      }
+    }
+
+    /**
+     * Sort tier entries by score: normal tiers ascending, review tiers last.
+     * @param {Record<string, any>} tiers
+     * @returns {Array<[string, any]>}
+     */
+    function sortTierEntries(tiers) {
+      const entries = Object.entries(tiers && typeof tiers === 'object' ? tiers : {})
+        .filter(([, entry]) => entry && typeof entry === 'object')
+      entries.sort((a, b) => {
+        const aReview = a[1].role === 'review'
+        const bReview = b[1].role === 'review'
+        if (aReview !== bReview) return aReview ? 1 : -1
+        if (aReview && bReview) return a[0].localeCompare(b[0])
+        const aMin = Number.isFinite(a[1].minScore) ? a[1].minScore : Number.POSITIVE_INFINITY
+        const bMin = Number.isFinite(b[1].minScore) ? b[1].minScore : Number.POSITIVE_INFINITY
+        if (aMin !== bMin) return aMin - bMin
+        return a[0].localeCompare(b[0])
+      })
+      return entries
+    }
+
+    /** @param {Record<string, any>} tiers */
+    function sortedNormalTiers(tiers) {
+      return sortTierEntries(tiers).filter(([, entry]) => entry.role !== 'review')
+    }
+
+    /** @param {Record<string, any>} tiers */
+    function tierCount(tiers) {
+      return Object.keys(tiers && typeof tiers === 'object' ? tiers : {}).length
+    }
+
+    /** @param {string} id @param {Record<string, any>} tiers */
+    function isReviewTier(id, tiers) {
+      return tiers?.[id]?.role === 'review'
+    }
+
+    /**
+     * Coarse capability band used by model scoring and CLI ordering.
+     * @param {string} id
+     * @param {Record<string, any>} tiers
+     * @returns {'light'|'standard'|'heavy'|'review'}
+     */
+    function tierBand(id, tiers) {
+      if (isReviewTier(id, tiers)) return 'review'
+      const normals = sortedNormalTiers(tiers)
+      const index = normals.findIndex(([tierId]) => tierId === id)
+      if (index < 0) return 'standard'
+      if (index === 0) return 'light'
+      if (index === normals.length - 1) return 'heavy'
+      return 'standard'
+    }
+
+    /**
+     * Map an arbitrary tier id to the legacy T1-T4 key used by `model-score`.
+     * @param {string} id
+     * @param {Record<string, any>} tiers
+     */
+    function tierKeyForScoring(id, tiers) {
+      if (tiers && typeof tiers === 'object' && tiers[id]) return BAND_SCORE_KEY[tierBand(id, tiers)]
+      return BAND_SCORE_KEY[id] ? id : 'T2'
+    }
+
+    /**
+     * Next normal tier by score order, or null at the top.
+     * @param {string} id
+     * @param {Record<string, any>} tiers
+     */
+    function nextNormalTier(id, tiers) {
+      const normals = sortedNormalTiers(tiers)
+      const index = normals.findIndex(([tierId]) => tierId === id)
+      if (index < 0) return null
+      return normals[index + 1]?.[0] ?? null
+    }
+
+    /**
+     * Resolve a tier reference by id or display name (case-insensitive).
+     * @param {unknown} ref
+     * @param {Record<string, any>} tiers
+     * @returns {string|null}
+     */
+    function resolveTierRef(ref, tiers) {
+      const key = cleanText(ref)
+      if (!key || !tiers || typeof tiers !== 'object') return null
+      if (tiers[key]) return key
+      const needle = key.toLowerCase()
+      for (const [id, entry] of Object.entries(tiers)) {
+        if (id.toLowerCase() === needle) return id
+        if (entryName(entry, id).toLowerCase() === needle) return id
+      }
+      return null
+    }
+
+    function repairRanges(entries, issues) {
+      const normals = sortedNormalTiers(entries)
+      for (let i = 1; i < normals.length; i += 1) {
+        const prev = normals[i - 1][1]
+        const current = normals[i][1]
+        if (prev.maxScore === null || current.minScore < prev.maxScore) {
+          issues.push(`档位「${prev.name}」与「${current.name}」的分数区间重叠`)
+          const nextMin = prev.maxScore === null ? round(prev.minScore + 1) : prev.maxScore
+          current.minScore = nextMin
+          if (current.maxScore !== null && current.maxScore <= current.minScore) current.maxScore = null
+        }
+      }
+    }
+
+    function uniqueNames(entries, issues) {
+      const seen = new Map()
+      for (const [id, entry] of sortTierEntries(entries)) {
+        const key = entry.name.toLowerCase()
+        if (!key) {
+          issues.push(`档位 ${id} 的名称不能为空`)
+          entry.name = id
+          continue
+        }
+        if (seen.has(key)) {
+          issues.push(`档位名称重复：「${entry.name}」`)
+          entry.name = `${entry.name}（${id}）`.slice(0, MAX_TIER_NAME)
+        }
+        seen.set(entry.name.toLowerCase(), id)
+      }
+    }
+
+    function resolveEscalations(entries, issues) {
+      const normals = sortedNormalTiers(entries)
+      for (const [id, entry] of sortTierEntries(entries)) {
+        if (entry.role === 'review') {
+          if (entry.escalateTo !== undefined && entry.escalateTo !== null) {
+            if (!entries[entry.escalateTo] || entry.escalateTo === id) {
+              issues.push(`档位「${entry.name}」的升阶目标不存在，已清除`)
+              entry.escalateTo = null
+            }
+          } else {
+            entry.escalateTo = null
+          }
+          continue
+        }
+        const nextId = normals.findIndex(([tierId]) => tierId === id) >= 0
+          ? nextNormalTier(id, entries)
+          : null
+        if (entry.escalateTo === undefined) {
+          entry.escalateTo = nextId
+          continue
+        }
+        if (entry.escalateTo === null) continue
+        if (!entries[entry.escalateTo] || entry.escalateTo === id) {
+          issues.push(`档位「${entry.name}」的升阶目标不存在，已改为${nextId ? `「${entries[nextId].name}」` : '无'}`)
+          entry.escalateTo = nextId
+        }
+      }
+    }
+
+    /**
+     * Normalize a tier map into the current schema.
+     *
+     * - `authoritative: true` uses exactly the supplied ids (removed tiers stay removed).
+     * - `authoritative: false` merges supplied overrides over `baseTiers` by id.
+     * - Invalid input falls back to `baseTiers`, then to the built-in skeleton.
+     *
+     * @param {unknown} input
+     * @param {{ authoritative?: boolean, baseTiers?: Record<string, any> }} [options]
+     * @returns {{ tiers: Record<string, any>, issues: string[] }}
+     */
+    function normalizeTierEntries(input, { authoritative = false, baseTiers = null } = {}) {
+      const issues = []
+      const fallback = baseTiers && typeof baseTiers === 'object'
+        ? baseTiers
+        : Object.fromEntries(DEFAULT_TIER_SKELETON.map(entry => [entry.id, { ...entry }]))
+      const source = input && typeof input === 'object' && !Array.isArray(input) ? input : null
+
+      let ids = []
+      if (!source) {
+        if (input !== undefined) issues.push('档位配置无效，已恢复默认档位')
+        ids = Object.keys(fallback)
+      } else if (authoritative) {
+        ids = Object.keys(source)
+      } else {
+        ids = [...new Set([...Object.keys(fallback), ...Object.keys(source)])]
+      }
+
+      if (ids.length === 0) {
+        issues.push('至少需要保留一个普通档位')
+        ids = Object.keys(fallback)
+      }
+      if (ids.length > MAX_TIERS) {
+        issues.push(`档位数量不能超过 ${MAX_TIERS} 个，多余的档位已忽略`)
+        ids = ids.slice(0, MAX_TIERS)
+      }
+
+      const entries = {}
+      for (const id of ids) {
+        if (!TIER_ID_RE.test(id)) {
+          issues.push(`档位 id「${id}」无效：需以字母开头，仅含字母、数字、- 或 _`)
+          continue
+        }
+        const raw = source && Object.prototype.hasOwnProperty.call(source, id) ? source[id] : undefined
+        const base = fallback[id]
+        entries[id] = normalizeOne(id, raw ?? base ?? {}, fallback, issues)
+      }
+
+      if (Object.keys(entries).length === 0) {
+        issues.push('档位配置为空，已恢复默认档位')
+        for (const [id, entry] of Object.entries(fallback)) entries[id] = normalizeOne(id, entry, fallback, issues)
+      }
+
+      uniqueNames(entries, issues)
+      repairRanges(entries, issues)
+      resolveEscalations(entries, issues)
+
+      const normalCount = Object.values(entries).filter(entry => entry.role !== 'review').length
+      if (normalCount === 0) {
+        issues.push('至少需要保留一个普通（非审查）档位')
+        const replacement = Object.fromEntries(
+          Object.entries(fallback).map(([id, entry]) => [id, normalizeOne(id, entry, fallback, [])]),
+        )
+        uniqueNames(replacement, [])
+        repairRanges(replacement, [])
+        resolveEscalations(replacement, [])
+        return { tiers: replacement, issues }
+      }
+
+      return { tiers: entries, issues }
+    }
+
+    /**
+     * Strict structural validation over an already-normalized tier map.
+     * @param {Record<string, any>} tiers
+     * @returns {string[]}
+     */
+    function validateTierEntries(tiers) {
+      const issues = []
+      if (!tiers || typeof tiers !== 'object' || Array.isArray(tiers)) {
+        return ['档位配置必须是对象（键为档位 id）']
+      }
+      const entries = Object.entries(tiers)
+      if (entries.length === 0) return ['至少需要保留一个普通档位']
+      if (entries.length > MAX_TIERS) issues.push(`档位数量不能超过 ${MAX_TIERS} 个`)
+
+      const names = new Set()
+      let normalCount = 0
+      for (const [id, entry] of entries) {
+        if (!TIER_ID_RE.test(id)) issues.push(`档位 id「${id}」无效`)
+        if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+          issues.push(`档位 ${id} 的配置无效`)
+          continue
+        }
+        const name = cleanText(entry.name, MAX_TIER_NAME)
+        if (!name) issues.push(`档位 ${id} 的名称不能为空`)
+        const nameKey = name.toLowerCase()
+        if (nameKey && names.has(nameKey)) issues.push(`档位名称重复：「${name}」`)
+        names.add(nameKey)
+        if (entry.role !== 'review') {
+          normalCount += 1
+          if (!Number.isFinite(entry.minScore) || entry.minScore < 0) {
+            issues.push(`档位「${name || id}」的分数下限无效`)
+          }
+          if (entry.maxScore !== null && (!Number.isFinite(entry.maxScore) || entry.maxScore <= entry.minScore)) {
+            issues.push(`档位「${name || id}」的分数上限必须大于下限`)
+          }
+        }
+        if (!PREFER_BACKENDS.includes(entry.preferBackend)) {
+          issues.push(`档位「${name || id}」的执行端倾向无效`)
+        }
+        if (entry.escalateTo !== null && entry.escalateTo !== undefined) {
+          if (!tiers[entry.escalateTo] || entry.escalateTo === id) {
+            issues.push(`档位「${name || id}」的升阶目标无效`)
+          }
+        }
+        if (!Array.isArray(entry.dsh) || !Array.isArray(entry.cli)) {
+          issues.push(`档位「${name || id}」的路由链格式无效`)
+        }
+      }
+      if (normalCount === 0) issues.push('至少需要保留一个普通（非审查）档位')
+
+      const normals = sortedNormalTiers(tiers)
+      for (let i = 1; i < normals.length; i += 1) {
+        const prev = normals[i - 1][1]
+        const current = normals[i][1]
+        if (prev.maxScore === null || current.minScore < prev.maxScore) {
+          issues.push(`档位「${prev.name}」与「${current.name}」的分数区间重叠`)
+        }
+      }
+      return issues
+    }
+
+    /**
+     * Apply a layout preset while preserving routes for tiers with the same id.
+     * New ids clone the closest existing tier's routing chain.
+     * @param {Record<string, any>} tiers
+     * @param {'default'|'compact'|'fast'|string} key
+     * @returns {Record<string, any>}
+     */
+    function applyTierLayoutPreset(tiers, key) {
+      const preset = TIER_LAYOUT_PRESETS[key]
+      if (!preset) return clone(tiers || {})
+      const current = tiers && typeof tiers === 'object' ? tiers : {}
+      const currentEntries = sortTierEntries(current)
+      const fallbackSeed = currentEntries.find(([, entry]) => entry.role !== 'review')?.[1] || currentEntries[0]?.[1] || null
+      const next = {}
+      for (const meta of preset.tiers) {
+        const existing = current[meta.id]
+        const seed = existing || fallbackSeed
+        next[meta.id] = {
+          ...meta,
+          ...(seed ? {
+            preferBackend: seed.preferBackend,
+            dsh: clone(seed.dsh || []),
+            cli: clone(seed.cli || []),
+          } : { preferBackend: 'auto', dsh: [], cli: [] }),
+          escalateTo: undefined,
+        }
+      }
+      const normals = sortedNormalTiers(next)
+      normals.forEach(([id], index) => {
+        next[id].escalateTo = normals[index + 1]?.[0] ?? null
+      })
+      for (const entry of Object.values(next)) {
+        if (entry.role === 'review') entry.escalateTo = null
+      }
+      return next
     }
 
     /**
@@ -766,11 +1360,14 @@ window.__ModuleLoader__.load({
           const clis = state?.localClis || {}
           const cliModels = state?.cliModels || {}
 
-          for (const tier of TIERS) {
+          for (const tier of Object.keys(next.tiers || {})) {
+            if (!next.tiers[tier]) continue
+            const band = tierBand(tier, next.tiers)
+            const scoringTier = tierKeyForScoring(tier, next.tiers)
             const scored = []
             for (const p of catalog) {
               for (const m of p.models || []) {
-                const s = scoreModelForTier(m.id, tier)
+                const s = scoreModelForTier(m.id, scoringTier)
                 if (s > -50) scored.push({ provider: p.id, model: m.id, score: s })
               }
             }
@@ -784,9 +1381,9 @@ window.__ModuleLoader__.load({
             }
 
             const matchedCli = []
-            const order = tier === 'T1'
+            const order = band === 'light'
               ? ['gemini', 'antigravity', 'claude', 'opencode', 'codex']
-              : (tier === 'T2'
+              : (band === 'standard'
                 ? ['codex', 'antigravity', 'opencode', 'claude', 'gemini']
                 : ['claude', 'antigravity', 'codex', 'gemini', 'opencode'])
             for (const b of order) {
@@ -795,15 +1392,15 @@ window.__ModuleLoader__.load({
               let pickedModel = ''
               if (avail.length > 0) {
                 const ranked = avail
-                  .map((mid) => ({ mid, score: scoreModelForTier(mid, tier) }))
+                  .map((mid) => ({ mid, score: scoreModelForTier(mid, scoringTier) }))
                   .sort((a, b2) => b2.score - a.score)
                 pickedModel = ranked[0]?.mid || ''
               }
               matchedCli.push({
                 backend: b,
                 ...(pickedModel ? { model: pickedModel } : {}),
-                ...(b === 'claude' && tier === 'T1' ? { effort: 'low' } : {}),
-                ...(b === 'claude' && (tier === 'T3' || tier === 'T4') ? { effort: 'high' } : {}),
+                ...(b === 'claude' && band === 'light' ? { effort: 'low' } : {}),
+                ...(b === 'claude' && (band === 'heavy' || band === 'review') ? { effort: 'high' } : {}),
               })
             }
             if (matchedCli.length > 0) {
@@ -851,6 +1448,7 @@ window.__ModuleLoader__.load({
           // Add-form temporary states
           const [newDsh, setNewDsh] = useState({ ...EMPTY_DSH_ROUTE_INPUT })
           const [newCli, setNewCli] = useState({ backend: 'claude', model: '', effort: '', note: '' })
+          const [newTier, setNewTier] = useState({ name: '', template: 'blank' })
           const [testTask, setTestTask] = useState('')
           const [testing, setTesting] = useState(false)
           const [testResult, setTestResult] = useState(null)
@@ -948,7 +1546,7 @@ window.__ModuleLoader__.load({
             const current = dragState
             resetDrag()
             if (!current || current.list !== list || current.from === index) return
-            updateTier(activeTier, (cur) => ({
+            updateTier(activeTierId, (cur) => ({
               ...cur,
               [list]: moveListItem(cur[list], current.from, index),
             }))
@@ -962,17 +1560,27 @@ window.__ModuleLoader__.load({
               return
             }
             setError(null)
-            updateTier(activeTier, (cur) => ({ ...cur, dsh: appendDshRoute(cur.dsh, route).list }))
+            updateTier(activeTierId, (cur) => ({ ...cur, dsh: appendDshRoute(cur.dsh, route).list }))
             setNewDsh({ ...EMPTY_DSH_ROUTE_INPUT })
           }
 
           async function handleSave() {
             if (!draft) return
+            const normalized = normalizeTierEntries(draft.tiers, { authoritative: true, baseTiers: draft.tiers })
+            const tierProblems = [...normalized.issues, ...validateTierEntries(normalized.tiers)]
+            if (tierProblems.length > 0) {
+              setSaving(false)
+              setNotice(null)
+              setError(t('tier_validation_failed') + ' ' + tierProblems.join('；'))
+              return
+            }
             setSaving(true)
             setError(null)
             setNotice(null)
             try {
-              const res = await callRemote('saveConfig', { config: draft })
+              const res = await callRemote('saveConfig', {
+                config: { ...draft, tierLayout: 'custom', tiers: normalized.tiers },
+              })
               setState((prev) => ({ ...prev, config: res.config, hasCustomOverride: true }))
               setDraft(cloneConfig(res.config))
               setNotice(t('saved_ok', { at: new Date().toLocaleTimeString() }))
@@ -1088,6 +1696,119 @@ window.__ModuleLoader__.load({
             }
           }
 
+          function tierDisplayName(tiers, id) {
+            const entry = tiers?.[id]
+            return entry?.name || entry?.label || t('tier_' + id + '_name') || id
+          }
+
+          function handleApplyTierLayout(key) {
+            if (!draft) return
+            const preset = TIER_LAYOUT_PRESETS[key]
+            if (!preset) return
+            const label = t('tier_layout_' + key)
+            if (typeof window !== 'undefined' && typeof window.confirm === 'function'
+              && !window.confirm(t('tier_layout_confirm', { name: label }))) return
+            setDraft((prev) => {
+              const next = cloneConfig(prev)
+              next.tiers = applyTierLayoutPreset(next.tiers, key)
+              next.tierLayout = 'custom'
+              return next
+            })
+            setActiveTier(preset.tiers[0]?.id || '')
+            setNotice(t('tier_layout_applied', { name: label }))
+            setError(null)
+          }
+
+          function nextTierDraftId(tiers) {
+            let index = 1
+            while (tiers && tiers['T' + index]) index += 1
+            return 'T' + index
+          }
+
+          function roundTierScore(value) {
+            return Math.round(Number(value) * 100) / 100
+          }
+
+          function handleAddTier() {
+            if (!draft) return
+            const name = newTier.name.trim()
+            if (!name) {
+              setError(t('tier_validation_failed'))
+              return
+            }
+            const newId = nextTierDraftId(draft.tiers)
+            setDraft((prev) => {
+              const next = cloneConfig(prev)
+              const tiers = next.tiers || {}
+              const id = newId
+              const review = newTier.template === 'review'
+              const normals = sortedNormalTiers(tiers)
+              const seedId = newTier.template === 'light'
+                ? normals[0]?.[0]
+                : (newTier.template === 'standard'
+                  ? normals[Math.floor(normals.length / 2)]?.[0]
+                  : normals[normals.length - 1]?.[0])
+              const seed = (seedId && tiers[seedId]) || normals[normals.length - 1]?.[1] || null
+              const lastId = normals[normals.length - 1]?.[0] || null
+              const last = lastId ? tiers[lastId] : null
+              const minScore = review
+                ? null
+                : (last && Number.isFinite(last.maxScore)
+                  ? last.maxScore
+                  : (last ? roundTierScore((last.minScore || 0) + 1) : 0))
+              if (!review && last && !Number.isFinite(last.maxScore)) {
+                last.maxScore = minScore
+              }
+              tiers[id] = {
+                name,
+                description: '',
+                role: review ? 'review' : 'normal',
+                minScore,
+                maxScore: null,
+                preferBackend: seed?.preferBackend || 'auto',
+                escalateTo: null,
+                dsh: seed ? JSON.parse(JSON.stringify(seed.dsh || [])) : [],
+                cli: seed ? JSON.parse(JSON.stringify(seed.cli || [])) : [],
+              }
+              if (!review && lastId) {
+                tiers[lastId].escalateTo = id
+              }
+              next.tierLayout = 'custom'
+              return next
+            })
+            setActiveTier(newId)
+            setNewTier({ name: '', template: 'blank' })
+            setError(null)
+          }
+
+          function handleRemoveTier(id) {
+            if (!draft || !draft.tiers?.[id]) return
+            const name = tierDisplayName(draft.tiers, id)
+            if (typeof window !== 'undefined' && typeof window.confirm === 'function'
+              && !window.confirm(t('tier_remove_confirm', { name }))) return
+            const entry = draft.tiers[id]
+            if (entry.role !== 'review' && sortedNormalTiers(draft.tiers).filter(([tierId]) => tierId !== id).length === 0) {
+              setError(t('tier_remove_last_error'))
+              return
+            }
+            setDraft((prev) => {
+              const next = cloneConfig(prev)
+              const fallback = entry.escalateTo && entry.escalateTo !== id && next.tiers[entry.escalateTo]
+                ? entry.escalateTo
+                : null
+              delete next.tiers[id]
+              for (const [tierId, tier] of Object.entries(next.tiers)) {
+                if (tier.escalateTo === id) {
+                  tier.escalateTo = fallback && fallback !== tierId ? fallback : nextNormalTier(tierId, next.tiers)
+                }
+              }
+              next.tierLayout = 'custom'
+              return next
+            })
+            if (activeTierId === id) setActiveTier('')
+            setError(null)
+          }
+
           async function handleTestPlan() {
             if (!testTask.trim()) return
             setTesting(true)
@@ -1180,7 +1901,11 @@ window.__ModuleLoader__.load({
                 h('p', { className: 'dar-msg-err' }, error)))
           }
 
-          const tierCfg = draft?.tiers?.[activeTier] || { dsh: [], cli: [], preferBackend: 'auto', escalateTo: null }
+          const tierEntries = draft ? sortTierEntries(draft.tiers) : []
+          const activeTierId = tierEntries.some(([tierId]) => tierId === activeTier)
+            ? activeTier
+            : (tierEntries[0]?.[0] || '')
+          const tierCfg = draft?.tiers?.[activeTierId] || { dsh: [], cli: [], preferBackend: 'auto', escalateTo: null }
           const expectedContract = contractVersion()
           const hostContract = state?.contract?.version || null
           const contractOutdated = Boolean(state) && hostContract !== expectedContract
@@ -1510,19 +2235,50 @@ window.__ModuleLoader__.load({
                   ? h('pre', { className: 'dar-tv-pre' }, exportJson)
                   : null),
 
-              // Tier tabs & editor
+              // Tier layout presets, tabs & editor
               h('div', { className: 'dar-box' },
                 h('div', { className: 'dar-box-title' }, t('tier_section_title')),
-                h('div', { className: 'dar-tabs' },
-                  TIERS.map((tier) => h('button', {
-                    key: tier,
+                h('div', { className: 'dar-row' },
+                  h('span', { className: 'dar-label' }, t('tier_layout_label')),
+                  ...['default', 'compact', 'fast'].map((key) => h('button', {
+                    key,
                     type: 'button',
-                    className: 'dar-tab' + (activeTier === tier ? ' active' : ''),
+                    className: 'dar-btn small',
+                    disabled: saving,
+                    onClick: () => handleApplyTierLayout(key),
+                  }, t('tier_layout_' + key)))),
+                h('p', { className: 'dar-sub' }, t('tier_layout_hint')),
+                h('div', { className: 'dar-tabs' },
+                  tierEntries.map(([tierId, entry]) => h('button', {
+                    key: tierId,
+                    type: 'button',
+                    className: 'dar-tab' + (activeTierId === tierId ? ' active' : ''),
                     onClick: () => {
-                      setActiveTier(tier)
+                      setActiveTier(tierId)
                       resetDrag()
                     },
-                  }, t('tier_' + tier + '_name')))),
+                  }, entry.name || tierDisplayName(draft?.tiers, tierId)))),
+
+                h('div', { className: 'dar-grid' },
+                  h('label', { className: 'dar-field' },
+                    h('span', { className: 'dar-label' }, t('tier_name_label')),
+                    h('input', {
+                      className: 'dar-input',
+                      maxLength: 40,
+                      value: tierCfg.name || '',
+                      onChange: (e) => updateTier(activeTierId, (cur) => ({ ...cur, name: e.target.value })),
+                    })),
+                  h('label', { className: 'dar-field' },
+                    h('span', { className: 'dar-label' }, t('tier_desc_label')),
+                    h('input', {
+                      className: 'dar-input',
+                      placeholder: t('tier_desc_placeholder'),
+                      value: tierCfg.description || '',
+                      onChange: (e) => updateTier(activeTierId, (cur) => ({ ...cur, description: e.target.value })),
+                    }))),
+                tierCfg.role === 'review'
+                  ? h('span', { className: 'dar-badge warn' }, t('tier_review_badge'))
+                  : null,
 
                 h('div', { className: 'dar-grid' },
                   h('label', { className: 'dar-field' },
@@ -1530,18 +2286,77 @@ window.__ModuleLoader__.load({
                     h('select', {
                       className: 'dar-select',
                       value: tierCfg.preferBackend || 'auto',
-                      onChange: (e) => updateTier(activeTier, (cur) => ({ ...cur, preferBackend: e.target.value })),
+                      onChange: (e) => updateTier(activeTierId, (cur) => ({ ...cur, preferBackend: e.target.value })),
                     }, PREFER_OPTIONS.map((opt) => h('option', { key: opt, value: opt }, preferLabel(opt, t))))),
                   h('label', { className: 'dar-field' },
                     h('span', { className: 'dar-label' }, t('tier_escalate')),
                     h('select', {
                       className: 'dar-select',
                       value: tierCfg.escalateTo || '',
-                      onChange: (e) => updateTier(activeTier, (cur) => ({ ...cur, escalateTo: e.target.value || null })),
+                      onChange: (e) => updateTier(activeTierId, (cur) => ({ ...cur, escalateTo: e.target.value || null })),
                     }, [
                       h('option', { key: 'none', value: '' }, t('escalate_none')),
-                      ...TIERS.filter((x) => x !== activeTier).map((x) => h('option', { key: x, value: x }, x)),
+                      ...tierEntries
+                        .filter(([tierId]) => tierId !== activeTierId)
+                        .map(([tierId]) => h('option', { key: tierId, value: tierId }, tierDisplayName(draft?.tiers, tierId))),
                     ]))),
+
+                h('details', { className: 'dar-box' },
+                  h('summary', { className: 'dar-box-title' }, t('tier_advanced')),
+                  h('div', { className: 'dar-grid' },
+                    h('label', { className: 'dar-field' },
+                      h('span', { className: 'dar-label' }, t('tier_range_min')),
+                      h('input', {
+                        className: 'dar-input',
+                        type: 'number',
+                        step: '0.1',
+                        min: '0',
+                        disabled: tierCfg.role === 'review',
+                        value: Number.isFinite(tierCfg.minScore) ? tierCfg.minScore : '',
+                        onChange: (e) => updateTier(activeTierId, (cur) => ({
+                          ...cur,
+                          minScore: e.target.value === '' ? 0 : Number(e.target.value),
+                        })),
+                      })),
+                    h('label', { className: 'dar-field' },
+                      h('span', { className: 'dar-label' }, t('tier_range_max')),
+                      h('input', {
+                        className: 'dar-input',
+                        type: 'number',
+                        step: '0.1',
+                        min: '0',
+                        disabled: tierCfg.role === 'review',
+                        placeholder: t('tier_unbounded'),
+                        value: tierCfg.maxScore === null || tierCfg.maxScore === undefined ? '' : tierCfg.maxScore,
+                        onChange: (e) => updateTier(activeTierId, (cur) => ({
+                          ...cur,
+                          maxScore: e.target.value === '' ? null : Number(e.target.value),
+                        })),
+                      }))),
+                  h('p', { className: 'dar-sub' }, t('tier_range_hint')),
+                  h('label', { className: 'dar-check' },
+                    h('input', {
+                      type: 'checkbox',
+                      checked: tierCfg.role === 'review',
+                      onChange: (e) => updateTier(activeTierId, (cur) => (
+                        e.target.checked
+                          ? { ...cur, role: 'review', minScore: null, maxScore: null, escalateTo: null }
+                          : {
+                              ...cur,
+                              role: 'normal',
+                              minScore: Number.isFinite(cur.minScore) ? cur.minScore : 0,
+                              maxScore: cur.maxScore === undefined ? null : cur.maxScore,
+                            }
+                      )),
+                    }),
+                    t('tier_role_review_label'))),
+                h('div', { className: 'dar-row' },
+                  h('button', {
+                    type: 'button',
+                    className: 'dar-btn small danger',
+                    disabled: saving,
+                    onClick: () => handleRemoveTier(activeTierId),
+                  }, t('tier_remove_btn'))),
 
                 // DSH routes list
                 h('div', { className: 'dar-box-title' }, t('dsh_routes_title')),
@@ -1579,18 +2394,18 @@ window.__ModuleLoader__.load({
                               type: 'button',
                               className: 'dar-btn small',
                               disabled: idx === 0,
-                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: moveListItem(cur.dsh, idx, idx - 1) })),
+                              onClick: () => updateTier(activeTierId, (cur) => ({ ...cur, dsh: moveListItem(cur.dsh, idx, idx - 1) })),
                             }, t('move_up')),
                             h('button', {
                               type: 'button',
                               className: 'dar-btn small',
                               disabled: idx === tierCfg.dsh.length - 1,
-                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: moveListItem(cur.dsh, idx, idx + 1) })),
+                              onClick: () => updateTier(activeTierId, (cur) => ({ ...cur, dsh: moveListItem(cur.dsh, idx, idx + 1) })),
                             }, t('move_down')),
                             h('button', {
                               type: 'button',
                               className: 'dar-btn small danger',
-                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: cur.dsh.filter((_, i) => i !== idx) })),
+                              onClick: () => updateTier(activeTierId, (cur) => ({ ...cur, dsh: cur.dsh.filter((_, i) => i !== idx) })),
                             }, t('remove'))))
                       })),
 
@@ -1697,18 +2512,18 @@ window.__ModuleLoader__.load({
                               type: 'button',
                               className: 'dar-btn small',
                               disabled: idx === 0,
-                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: moveListItem(cur.cli, idx, idx - 1) })),
+                              onClick: () => updateTier(activeTierId, (cur) => ({ ...cur, cli: moveListItem(cur.cli, idx, idx - 1) })),
                             }, t('move_up')),
                             h('button', {
                               type: 'button',
                               className: 'dar-btn small',
                               disabled: idx === tierCfg.cli.length - 1,
-                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: moveListItem(cur.cli, idx, idx + 1) })),
+                              onClick: () => updateTier(activeTierId, (cur) => ({ ...cur, cli: moveListItem(cur.cli, idx, idx + 1) })),
                             }, t('move_down')),
                             h('button', {
                               type: 'button',
                               className: 'dar-btn small danger',
-                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: cur.cli.filter((_, i) => i !== idx) })),
+                              onClick: () => updateTier(activeTierId, (cur) => ({ ...cur, cli: cur.cli.filter((_, i) => i !== idx) })),
                             }, t('remove'))))
                       })),
 
@@ -1765,10 +2580,35 @@ window.__ModuleLoader__.load({
                         ...(eff ? { effort: eff } : {}),
                         ...(newCli.note.trim() ? { note: newCli.note.trim() } : {}),
                       }
-                      updateTier(activeTier, (cur) => ({ ...cur, cli: [...cur.cli, entry] }))
+                      updateTier(activeTierId, (cur) => ({ ...cur, cli: [...cur.cli, entry] }))
                       setNewCli({ backend: newCli.backend, model: '', effort: '', note: '' })
                     },
                   }, t('add_btn')))),
+
+              // Add tier (draft-only, saved together with the rest)
+              h('div', { className: 'dar-box' },
+                h('div', { className: 'dar-box-title' }, t('tier_add_title')),
+                h('div', { className: 'dar-add-row' },
+                  h('input', {
+                    className: 'dar-input',
+                    maxLength: 40,
+                    placeholder: t('tier_add_name_placeholder'),
+                    value: newTier.name,
+                    onChange: (e) => setNewTier({ ...newTier, name: e.target.value }),
+                  }),
+                  h('select', {
+                    className: 'dar-select',
+                    value: newTier.template,
+                    onChange: (e) => setNewTier({ ...newTier, template: e.target.value }),
+                  }, ['blank', 'light', 'standard', 'heavy', 'review'].map((key) => (
+                    h('option', { key, value: key }, t('tier_template_' + key))
+                  ))),
+                  h('button', {
+                    type: 'button',
+                    className: 'dar-btn',
+                    disabled: saving || !newTier.name.trim(),
+                    onClick: handleAddTier,
+                  }, t('tier_add_btn')))),
 
               // Save / Reset actions
               h('div', { className: 'dar-row' },
@@ -1818,7 +2658,10 @@ window.__ModuleLoader__.load({
                 testResult
                   ? h('div', { className: 'dar-list' },
                       h('div', { className: 'dar-sub' },
-                        testResult.classification?.tier + ' (' + (testResult.policyLabel || '') + ') · ' + (testResult.classification?.domain || '') + ' · confidence=' + (testResult.classification?.confidence || '?') + ' — ' + (testResult.classification?.reasons || []).join('; ')),
+                        testResult.classification?.tier + ' (' + (testResult.classification?.tierName || testResult.policyLabel || '') + ') · '
+                          + (testResult.classification?.domain || '') + ' · score=' + (testResult.classification?.score ?? '?')
+                          + ' · confidence=' + (testResult.classification?.confidence || '?')
+                          + ' — ' + (testResult.classification?.reasons || []).join('; ')),
                       h('div', { className: 'dar-badges' },
                         (testResult.candidates || []).map((c, idx) => h('span', { key: idx + ':' + c.key, className: 'dar-badge ' + (idx === 0 ? 'ok' : 'off') },
                           (idx + 1) + '. ' + c.key))))

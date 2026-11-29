@@ -36,6 +36,7 @@
           // Add-form temporary states
           const [newDsh, setNewDsh] = useState({ ...EMPTY_DSH_ROUTE_INPUT })
           const [newCli, setNewCli] = useState({ backend: 'claude', model: '', effort: '', note: '' })
+          const [newTier, setNewTier] = useState({ name: '', template: 'blank' })
           const [testTask, setTestTask] = useState('')
           const [testing, setTesting] = useState(false)
           const [testResult, setTestResult] = useState(null)
@@ -133,7 +134,7 @@
             const current = dragState
             resetDrag()
             if (!current || current.list !== list || current.from === index) return
-            updateTier(activeTier, (cur) => ({
+            updateTier(activeTierId, (cur) => ({
               ...cur,
               [list]: moveListItem(cur[list], current.from, index),
             }))
@@ -147,17 +148,27 @@
               return
             }
             setError(null)
-            updateTier(activeTier, (cur) => ({ ...cur, dsh: appendDshRoute(cur.dsh, route).list }))
+            updateTier(activeTierId, (cur) => ({ ...cur, dsh: appendDshRoute(cur.dsh, route).list }))
             setNewDsh({ ...EMPTY_DSH_ROUTE_INPUT })
           }
 
           async function handleSave() {
             if (!draft) return
+            const normalized = normalizeTierEntries(draft.tiers, { authoritative: true, baseTiers: draft.tiers })
+            const tierProblems = [...normalized.issues, ...validateTierEntries(normalized.tiers)]
+            if (tierProblems.length > 0) {
+              setSaving(false)
+              setNotice(null)
+              setError(t('tier_validation_failed') + ' ' + tierProblems.join('；'))
+              return
+            }
             setSaving(true)
             setError(null)
             setNotice(null)
             try {
-              const res = await callRemote('saveConfig', { config: draft })
+              const res = await callRemote('saveConfig', {
+                config: { ...draft, tierLayout: 'custom', tiers: normalized.tiers },
+              })
               setState((prev) => ({ ...prev, config: res.config, hasCustomOverride: true }))
               setDraft(cloneConfig(res.config))
               setNotice(t('saved_ok', { at: new Date().toLocaleTimeString() }))
@@ -273,6 +284,119 @@
             }
           }
 
+          function tierDisplayName(tiers, id) {
+            const entry = tiers?.[id]
+            return entry?.name || entry?.label || t('tier_' + id + '_name') || id
+          }
+
+          function handleApplyTierLayout(key) {
+            if (!draft) return
+            const preset = TIER_LAYOUT_PRESETS[key]
+            if (!preset) return
+            const label = t('tier_layout_' + key)
+            if (typeof window !== 'undefined' && typeof window.confirm === 'function'
+              && !window.confirm(t('tier_layout_confirm', { name: label }))) return
+            setDraft((prev) => {
+              const next = cloneConfig(prev)
+              next.tiers = applyTierLayoutPreset(next.tiers, key)
+              next.tierLayout = 'custom'
+              return next
+            })
+            setActiveTier(preset.tiers[0]?.id || '')
+            setNotice(t('tier_layout_applied', { name: label }))
+            setError(null)
+          }
+
+          function nextTierDraftId(tiers) {
+            let index = 1
+            while (tiers && tiers['T' + index]) index += 1
+            return 'T' + index
+          }
+
+          function roundTierScore(value) {
+            return Math.round(Number(value) * 100) / 100
+          }
+
+          function handleAddTier() {
+            if (!draft) return
+            const name = newTier.name.trim()
+            if (!name) {
+              setError(t('tier_validation_failed'))
+              return
+            }
+            const newId = nextTierDraftId(draft.tiers)
+            setDraft((prev) => {
+              const next = cloneConfig(prev)
+              const tiers = next.tiers || {}
+              const id = newId
+              const review = newTier.template === 'review'
+              const normals = sortedNormalTiers(tiers)
+              const seedId = newTier.template === 'light'
+                ? normals[0]?.[0]
+                : (newTier.template === 'standard'
+                  ? normals[Math.floor(normals.length / 2)]?.[0]
+                  : normals[normals.length - 1]?.[0])
+              const seed = (seedId && tiers[seedId]) || normals[normals.length - 1]?.[1] || null
+              const lastId = normals[normals.length - 1]?.[0] || null
+              const last = lastId ? tiers[lastId] : null
+              const minScore = review
+                ? null
+                : (last && Number.isFinite(last.maxScore)
+                  ? last.maxScore
+                  : (last ? roundTierScore((last.minScore || 0) + 1) : 0))
+              if (!review && last && !Number.isFinite(last.maxScore)) {
+                last.maxScore = minScore
+              }
+              tiers[id] = {
+                name,
+                description: '',
+                role: review ? 'review' : 'normal',
+                minScore,
+                maxScore: null,
+                preferBackend: seed?.preferBackend || 'auto',
+                escalateTo: null,
+                dsh: seed ? JSON.parse(JSON.stringify(seed.dsh || [])) : [],
+                cli: seed ? JSON.parse(JSON.stringify(seed.cli || [])) : [],
+              }
+              if (!review && lastId) {
+                tiers[lastId].escalateTo = id
+              }
+              next.tierLayout = 'custom'
+              return next
+            })
+            setActiveTier(newId)
+            setNewTier({ name: '', template: 'blank' })
+            setError(null)
+          }
+
+          function handleRemoveTier(id) {
+            if (!draft || !draft.tiers?.[id]) return
+            const name = tierDisplayName(draft.tiers, id)
+            if (typeof window !== 'undefined' && typeof window.confirm === 'function'
+              && !window.confirm(t('tier_remove_confirm', { name }))) return
+            const entry = draft.tiers[id]
+            if (entry.role !== 'review' && sortedNormalTiers(draft.tiers).filter(([tierId]) => tierId !== id).length === 0) {
+              setError(t('tier_remove_last_error'))
+              return
+            }
+            setDraft((prev) => {
+              const next = cloneConfig(prev)
+              const fallback = entry.escalateTo && entry.escalateTo !== id && next.tiers[entry.escalateTo]
+                ? entry.escalateTo
+                : null
+              delete next.tiers[id]
+              for (const [tierId, tier] of Object.entries(next.tiers)) {
+                if (tier.escalateTo === id) {
+                  tier.escalateTo = fallback && fallback !== tierId ? fallback : nextNormalTier(tierId, next.tiers)
+                }
+              }
+              next.tierLayout = 'custom'
+              return next
+            })
+            if (activeTierId === id) setActiveTier('')
+            setError(null)
+          }
+
           async function handleTestPlan() {
             if (!testTask.trim()) return
             setTesting(true)
@@ -365,7 +489,11 @@
                 h('p', { className: 'dar-msg-err' }, error)))
           }
 
-          const tierCfg = draft?.tiers?.[activeTier] || { dsh: [], cli: [], preferBackend: 'auto', escalateTo: null }
+          const tierEntries = draft ? sortTierEntries(draft.tiers) : []
+          const activeTierId = tierEntries.some(([tierId]) => tierId === activeTier)
+            ? activeTier
+            : (tierEntries[0]?.[0] || '')
+          const tierCfg = draft?.tiers?.[activeTierId] || { dsh: [], cli: [], preferBackend: 'auto', escalateTo: null }
           const expectedContract = contractVersion()
           const hostContract = state?.contract?.version || null
           const contractOutdated = Boolean(state) && hostContract !== expectedContract
@@ -695,19 +823,50 @@
                   ? h('pre', { className: 'dar-tv-pre' }, exportJson)
                   : null),
 
-              // Tier tabs & editor
+              // Tier layout presets, tabs & editor
               h('div', { className: 'dar-box' },
                 h('div', { className: 'dar-box-title' }, t('tier_section_title')),
-                h('div', { className: 'dar-tabs' },
-                  TIERS.map((tier) => h('button', {
-                    key: tier,
+                h('div', { className: 'dar-row' },
+                  h('span', { className: 'dar-label' }, t('tier_layout_label')),
+                  ...['default', 'compact', 'fast'].map((key) => h('button', {
+                    key,
                     type: 'button',
-                    className: 'dar-tab' + (activeTier === tier ? ' active' : ''),
+                    className: 'dar-btn small',
+                    disabled: saving,
+                    onClick: () => handleApplyTierLayout(key),
+                  }, t('tier_layout_' + key)))),
+                h('p', { className: 'dar-sub' }, t('tier_layout_hint')),
+                h('div', { className: 'dar-tabs' },
+                  tierEntries.map(([tierId, entry]) => h('button', {
+                    key: tierId,
+                    type: 'button',
+                    className: 'dar-tab' + (activeTierId === tierId ? ' active' : ''),
                     onClick: () => {
-                      setActiveTier(tier)
+                      setActiveTier(tierId)
                       resetDrag()
                     },
-                  }, t('tier_' + tier + '_name')))),
+                  }, entry.name || tierDisplayName(draft?.tiers, tierId)))),
+
+                h('div', { className: 'dar-grid' },
+                  h('label', { className: 'dar-field' },
+                    h('span', { className: 'dar-label' }, t('tier_name_label')),
+                    h('input', {
+                      className: 'dar-input',
+                      maxLength: 40,
+                      value: tierCfg.name || '',
+                      onChange: (e) => updateTier(activeTierId, (cur) => ({ ...cur, name: e.target.value })),
+                    })),
+                  h('label', { className: 'dar-field' },
+                    h('span', { className: 'dar-label' }, t('tier_desc_label')),
+                    h('input', {
+                      className: 'dar-input',
+                      placeholder: t('tier_desc_placeholder'),
+                      value: tierCfg.description || '',
+                      onChange: (e) => updateTier(activeTierId, (cur) => ({ ...cur, description: e.target.value })),
+                    }))),
+                tierCfg.role === 'review'
+                  ? h('span', { className: 'dar-badge warn' }, t('tier_review_badge'))
+                  : null,
 
                 h('div', { className: 'dar-grid' },
                   h('label', { className: 'dar-field' },
@@ -715,18 +874,77 @@
                     h('select', {
                       className: 'dar-select',
                       value: tierCfg.preferBackend || 'auto',
-                      onChange: (e) => updateTier(activeTier, (cur) => ({ ...cur, preferBackend: e.target.value })),
+                      onChange: (e) => updateTier(activeTierId, (cur) => ({ ...cur, preferBackend: e.target.value })),
                     }, PREFER_OPTIONS.map((opt) => h('option', { key: opt, value: opt }, preferLabel(opt, t))))),
                   h('label', { className: 'dar-field' },
                     h('span', { className: 'dar-label' }, t('tier_escalate')),
                     h('select', {
                       className: 'dar-select',
                       value: tierCfg.escalateTo || '',
-                      onChange: (e) => updateTier(activeTier, (cur) => ({ ...cur, escalateTo: e.target.value || null })),
+                      onChange: (e) => updateTier(activeTierId, (cur) => ({ ...cur, escalateTo: e.target.value || null })),
                     }, [
                       h('option', { key: 'none', value: '' }, t('escalate_none')),
-                      ...TIERS.filter((x) => x !== activeTier).map((x) => h('option', { key: x, value: x }, x)),
+                      ...tierEntries
+                        .filter(([tierId]) => tierId !== activeTierId)
+                        .map(([tierId]) => h('option', { key: tierId, value: tierId }, tierDisplayName(draft?.tiers, tierId))),
                     ]))),
+
+                h('details', { className: 'dar-box' },
+                  h('summary', { className: 'dar-box-title' }, t('tier_advanced')),
+                  h('div', { className: 'dar-grid' },
+                    h('label', { className: 'dar-field' },
+                      h('span', { className: 'dar-label' }, t('tier_range_min')),
+                      h('input', {
+                        className: 'dar-input',
+                        type: 'number',
+                        step: '0.1',
+                        min: '0',
+                        disabled: tierCfg.role === 'review',
+                        value: Number.isFinite(tierCfg.minScore) ? tierCfg.minScore : '',
+                        onChange: (e) => updateTier(activeTierId, (cur) => ({
+                          ...cur,
+                          minScore: e.target.value === '' ? 0 : Number(e.target.value),
+                        })),
+                      })),
+                    h('label', { className: 'dar-field' },
+                      h('span', { className: 'dar-label' }, t('tier_range_max')),
+                      h('input', {
+                        className: 'dar-input',
+                        type: 'number',
+                        step: '0.1',
+                        min: '0',
+                        disabled: tierCfg.role === 'review',
+                        placeholder: t('tier_unbounded'),
+                        value: tierCfg.maxScore === null || tierCfg.maxScore === undefined ? '' : tierCfg.maxScore,
+                        onChange: (e) => updateTier(activeTierId, (cur) => ({
+                          ...cur,
+                          maxScore: e.target.value === '' ? null : Number(e.target.value),
+                        })),
+                      }))),
+                  h('p', { className: 'dar-sub' }, t('tier_range_hint')),
+                  h('label', { className: 'dar-check' },
+                    h('input', {
+                      type: 'checkbox',
+                      checked: tierCfg.role === 'review',
+                      onChange: (e) => updateTier(activeTierId, (cur) => (
+                        e.target.checked
+                          ? { ...cur, role: 'review', minScore: null, maxScore: null, escalateTo: null }
+                          : {
+                              ...cur,
+                              role: 'normal',
+                              minScore: Number.isFinite(cur.minScore) ? cur.minScore : 0,
+                              maxScore: cur.maxScore === undefined ? null : cur.maxScore,
+                            }
+                      )),
+                    }),
+                    t('tier_role_review_label'))),
+                h('div', { className: 'dar-row' },
+                  h('button', {
+                    type: 'button',
+                    className: 'dar-btn small danger',
+                    disabled: saving,
+                    onClick: () => handleRemoveTier(activeTierId),
+                  }, t('tier_remove_btn'))),
 
                 // DSH routes list
                 h('div', { className: 'dar-box-title' }, t('dsh_routes_title')),
@@ -764,18 +982,18 @@
                               type: 'button',
                               className: 'dar-btn small',
                               disabled: idx === 0,
-                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: moveListItem(cur.dsh, idx, idx - 1) })),
+                              onClick: () => updateTier(activeTierId, (cur) => ({ ...cur, dsh: moveListItem(cur.dsh, idx, idx - 1) })),
                             }, t('move_up')),
                             h('button', {
                               type: 'button',
                               className: 'dar-btn small',
                               disabled: idx === tierCfg.dsh.length - 1,
-                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: moveListItem(cur.dsh, idx, idx + 1) })),
+                              onClick: () => updateTier(activeTierId, (cur) => ({ ...cur, dsh: moveListItem(cur.dsh, idx, idx + 1) })),
                             }, t('move_down')),
                             h('button', {
                               type: 'button',
                               className: 'dar-btn small danger',
-                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: cur.dsh.filter((_, i) => i !== idx) })),
+                              onClick: () => updateTier(activeTierId, (cur) => ({ ...cur, dsh: cur.dsh.filter((_, i) => i !== idx) })),
                             }, t('remove'))))
                       })),
 
@@ -882,18 +1100,18 @@
                               type: 'button',
                               className: 'dar-btn small',
                               disabled: idx === 0,
-                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: moveListItem(cur.cli, idx, idx - 1) })),
+                              onClick: () => updateTier(activeTierId, (cur) => ({ ...cur, cli: moveListItem(cur.cli, idx, idx - 1) })),
                             }, t('move_up')),
                             h('button', {
                               type: 'button',
                               className: 'dar-btn small',
                               disabled: idx === tierCfg.cli.length - 1,
-                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: moveListItem(cur.cli, idx, idx + 1) })),
+                              onClick: () => updateTier(activeTierId, (cur) => ({ ...cur, cli: moveListItem(cur.cli, idx, idx + 1) })),
                             }, t('move_down')),
                             h('button', {
                               type: 'button',
                               className: 'dar-btn small danger',
-                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: cur.cli.filter((_, i) => i !== idx) })),
+                              onClick: () => updateTier(activeTierId, (cur) => ({ ...cur, cli: cur.cli.filter((_, i) => i !== idx) })),
                             }, t('remove'))))
                       })),
 
@@ -950,10 +1168,35 @@
                         ...(eff ? { effort: eff } : {}),
                         ...(newCli.note.trim() ? { note: newCli.note.trim() } : {}),
                       }
-                      updateTier(activeTier, (cur) => ({ ...cur, cli: [...cur.cli, entry] }))
+                      updateTier(activeTierId, (cur) => ({ ...cur, cli: [...cur.cli, entry] }))
                       setNewCli({ backend: newCli.backend, model: '', effort: '', note: '' })
                     },
                   }, t('add_btn')))),
+
+              // Add tier (draft-only, saved together with the rest)
+              h('div', { className: 'dar-box' },
+                h('div', { className: 'dar-box-title' }, t('tier_add_title')),
+                h('div', { className: 'dar-add-row' },
+                  h('input', {
+                    className: 'dar-input',
+                    maxLength: 40,
+                    placeholder: t('tier_add_name_placeholder'),
+                    value: newTier.name,
+                    onChange: (e) => setNewTier({ ...newTier, name: e.target.value }),
+                  }),
+                  h('select', {
+                    className: 'dar-select',
+                    value: newTier.template,
+                    onChange: (e) => setNewTier({ ...newTier, template: e.target.value }),
+                  }, ['blank', 'light', 'standard', 'heavy', 'review'].map((key) => (
+                    h('option', { key, value: key }, t('tier_template_' + key))
+                  ))),
+                  h('button', {
+                    type: 'button',
+                    className: 'dar-btn',
+                    disabled: saving || !newTier.name.trim(),
+                    onClick: handleAddTier,
+                  }, t('tier_add_btn')))),
 
               // Save / Reset actions
               h('div', { className: 'dar-row' },
@@ -1003,7 +1246,10 @@
                 testResult
                   ? h('div', { className: 'dar-list' },
                       h('div', { className: 'dar-sub' },
-                        testResult.classification?.tier + ' (' + (testResult.policyLabel || '') + ') · ' + (testResult.classification?.domain || '') + ' · confidence=' + (testResult.classification?.confidence || '?') + ' — ' + (testResult.classification?.reasons || []).join('; ')),
+                        testResult.classification?.tier + ' (' + (testResult.classification?.tierName || testResult.policyLabel || '') + ') · '
+                          + (testResult.classification?.domain || '') + ' · score=' + (testResult.classification?.score ?? '?')
+                          + ' · confidence=' + (testResult.classification?.confidence || '?')
+                          + ' — ' + (testResult.classification?.reasons || []).join('; ')),
                       h('div', { className: 'dar-badges' },
                         (testResult.candidates || []).map((c, idx) => h('span', { key: idx + ':' + c.key, className: 'dar-badge ' + (idx === 0 ? 'ok' : 'off') },
                           (idx + 1) + '. ' + c.key))))

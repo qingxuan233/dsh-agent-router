@@ -20,6 +20,15 @@ import { isLocalProviderId, listLocalProviderIds, resolveLocalModelRoutes } from
 import { buildPresetConfig, buildExportPayload, parseImportPayload, PRESET_NAMES } from '../lib/config-presets.js'
 import { migrateConfig } from '../lib/config-normalize.js'
 import { CONFIG_VERSION } from '../lib/defaults.js'
+import {
+  TIER_LAYOUT_PRESETS,
+  applyTierLayoutPreset,
+  nextNormalTier,
+  normalizeTierEntries,
+  resolveTierRef,
+  tierBand,
+  validateTierEntries,
+} from '../lib/tier-presets.js'
 import { buildMarketIndex } from '../scripts/generate-market-index.mjs'
 import { applyCapabilityPolicy, inferTaskRequirements, lookupCapabilities } from '../lib/model-capabilities.js'
 import { buildEvalReport, evalReportToCsv } from '../lib/eval-routing.js'
@@ -1687,4 +1696,199 @@ test('exportConfig and exportMetrics RPC endpoints return portable, reproducible
   }
 })
 
+test('default tier presets keep the four-tier behavior and dynamic escalation', () => {
+  const base = buildBaseConfig({})
+  assert.equal(base.configVersion, CONFIG_VERSION)
+  assert.equal(base.tierLayout, 'default')
+  assert.deepEqual(Object.keys(base.tiers), ['T1', 'T2', 'T3', 'T4'])
+  assert.equal(base.tiers.T1.name, '轻量检索')
+  assert.equal(base.tiers.T1.minScore, 0)
+  assert.equal(base.tiers.T1.maxScore, 1.5)
+  assert.equal(base.tiers.T3.maxScore, null)
+  assert.equal(base.tiers.T4.role, 'review')
+  assert.equal(tierBand('T1', base.tiers), 'light')
+  assert.equal(tierBand('T2', base.tiers), 'standard')
+  assert.equal(tierBand('T3', base.tiers), 'heavy')
+  assert.equal(tierBand('T4', base.tiers), 'review')
+  assert.equal(nextEscalationTier('T1', base.tiers), 'T2')
+  assert.equal(nextEscalationTier('T2', base.tiers), 'T3')
+  assert.equal(nextEscalationTier('T3', base.tiers), null)
+  assert.equal(nextEscalationTier('T4', base.tiers), null)
+})
+
+test('custom tiers drive classification, review fallback, and escalation', () => {
+  const cfg = buildBaseConfig({
+    configVersion: CONFIG_VERSION,
+    tierLayout: 'custom',
+    tiers: {
+      T1: { name: '快速', role: 'normal', minScore: 0, maxScore: 2.5, dsh: [], cli: [] },
+      T3: {
+        name: '深度',
+        role: 'normal',
+        minScore: 2.5,
+        maxScore: null,
+        dsh: [{ provider: 'fixture', model: 'deep' }],
+        cli: [{ backend: 'claude' }],
+      },
+      T4: { name: '审查', role: 'review', dsh: [], cli: [] },
+    },
+  })
+  assert.deepEqual(Object.keys(cfg.tiers).sort(), ['T1', 'T3', 'T4'])
+  assert.equal(cfg.tiers.T1.name, '快速')
+
+  const quick = classifyTask({ task: 'Search and summarize all markdown files in docs/', tiers: cfg.tiers })
+  assert.equal(quick.tier, 'T1')
+  assert.equal(quick.tierName, '快速')
+
+  const deep = classifyTask({
+    task: 'Refactor the cross-module concurrency architecture and fix the race condition deadlock',
+    tiers: cfg.tiers,
+  })
+  assert.equal(deep.tier, 'T3')
+
+  const forced = classifyTask({ task: 'x', tier: '深度', tiers: cfg.tiers })
+  assert.equal(forced.tier, 'T3')
+  assert.equal(forced.source, 'explicit')
+  assert.equal(resolveTierRef('深度', cfg.tiers), 'T3')
+  assert.equal(resolveTierRef('missing', cfg.tiers), null)
+
+  const review = classifyTask({ task: 'Review the diff for security issues', tiers: cfg.tiers })
+  assert.equal(review.tier, 'T4')
+
+  assert.equal(nextEscalationTier('T1', cfg.tiers), 'T3')
+  assert.equal(nextEscalationTier('T3', cfg.tiers), null)
+  assert.equal(nextNormalTier('T1', cfg.tiers), 'T3')
+
+  const noReview = buildBaseConfig({
+    configVersion: CONFIG_VERSION,
+    tierLayout: 'custom',
+    tiers: {
+      T1: { name: '轻量', role: 'normal', minScore: 0, maxScore: 2 },
+      T2: { name: '标准', role: 'normal', minScore: 2, maxScore: null },
+    },
+  })
+  const reviewFallback = classifyTask({ task: 'Review the diff for security issues', tiers: noReview.tiers })
+  assert.equal(reviewFallback.tier, 'T2')
+})
+
+test('config v1 tiers migrate to configurable entries without losing overrides', () => {
+  const migrated = migrateConfig({
+    configVersion: 1,
+    tiers: {
+      T1: { preferBackend: 'cli', label: '自定义轻量', cli: [{ backend: 'gemini' }] },
+      T4: { cli: [{ backend: 'claude' }] },
+    },
+    futureField: { keep: true },
+  })
+  assert.equal(migrated.configVersion, CONFIG_VERSION)
+  assert.equal(migrated.migratedFrom, 1)
+  assert.equal(migrated.tierLayout, 'default')
+  assert.equal(migrated.tiers.T1.name, '自定义轻量')
+  assert.equal(migrated.tiers.T1.preferBackend, 'cli')
+  assert.equal(migrated.tiers.T1.minScore, 0)
+  assert.equal(migrated.tiers.T1.maxScore, 1.5)
+  assert.equal(migrated.tiers.T4.role, 'review')
+  assert.deepEqual(migrated.futureField, { keep: true })
+
+  const cfg = buildBaseConfig(migrated)
+  assert.equal(cfg.tiers.T1.cli[0].backend, 'gemini')
+  assert.ok(cfg.tiers.T2.dsh.length > 0)
+})
+
+test('custom tier layout is authoritative and removed tiers stay removed', () => {
+  const cfg = buildBaseConfig({
+    configVersion: CONFIG_VERSION,
+    tierLayout: 'custom',
+    tiers: {
+      T1: { name: '快速', role: 'normal', minScore: 0, maxScore: 2 },
+      T3: { name: '深度', role: 'normal', minScore: 2, maxScore: null },
+    },
+  })
+  assert.deepEqual(Object.keys(cfg.tiers).sort(), ['T1', 'T3'])
+  const sanitized = sanitizeConfigInput({
+    configVersion: CONFIG_VERSION,
+    tierLayout: 'custom',
+    tiers: cfg.tiers,
+  }, cfg)
+  assert.deepEqual(Object.keys(sanitized.tiers).sort(), ['T1', 'T3'])
+})
+
+test('tier validation rejects duplicate names, overlapping ranges, and missing normal tiers', () => {
+  const duplicate = RouterConfig['~standard'].validate({
+    configVersion: CONFIG_VERSION,
+    tierLayout: 'custom',
+    tiers: {
+      a: { name: '同名', role: 'normal', minScore: 0, maxScore: 2 },
+      b: { name: '同名', role: 'normal', minScore: 2, maxScore: 4 },
+    },
+  })
+  assert.ok(duplicate.issues?.some(issue => issue.message.includes('名称重复')))
+
+  const overlap = RouterConfig['~standard'].validate({
+    configVersion: CONFIG_VERSION,
+    tierLayout: 'custom',
+    tiers: {
+      a: { name: 'A', role: 'normal', minScore: 0, maxScore: 3 },
+      b: { name: 'B', role: 'normal', minScore: 2, maxScore: 4 },
+    },
+  })
+  assert.ok(overlap.issues?.some(issue => issue.message.includes('重叠')))
+
+  const noNormal = RouterConfig['~standard'].validate({
+    configVersion: CONFIG_VERSION,
+    tierLayout: 'custom',
+    tiers: { r: { name: '审查', role: 'review' } },
+  })
+  assert.ok(noNormal.issues?.some(issue => issue.message.includes('普通')))
+
+  const badEscalation = RouterConfig['~standard'].validate({
+    configVersion: CONFIG_VERSION,
+    tierLayout: 'custom',
+    tiers: { a: { name: 'A', role: 'normal', minScore: 0, maxScore: 2, escalateTo: 'missing' } },
+  })
+  assert.ok(badEscalation.issues?.some(issue => issue.message.includes('升阶')))
+
+  const gap = RouterConfig['~standard'].validate({
+    configVersion: CONFIG_VERSION,
+    tierLayout: 'custom',
+    tiers: {
+      a: { name: 'A', role: 'normal', minScore: 0, maxScore: 1 },
+      b: { name: 'B', role: 'normal', minScore: 2, maxScore: 3 },
+    },
+  })
+  assert.ok(!gap.issues, 'non-contiguous ranges are allowed')
+})
+
+test('sanitizeConfigInput falls back to the base tiers for invalid input', () => {
+  const base = buildBaseConfig({})
+  const out = sanitizeConfigInput({ tierLayout: 'custom', tiers: 'nope' }, base)
+  assert.equal(out.tierLayout, 'default')
+  assert.deepEqual(Object.keys(out.tiers), ['T1', 'T2', 'T3', 'T4'])
+  assert.equal(sanitizeConfigInput({ tiers: null }, base).tiers.T1.name, '轻量检索')
+  assert.deepEqual(validateTierEntries(base.tiers), [])
+})
+
+test('tier layout presets expose compact and fast templates and preserve matching routes', () => {
+  assert.deepEqual(TIER_LAYOUT_PRESETS.compact.tiers.map(tier => tier.id), ['T1', 'T2', 'T4'])
+  assert.equal(TIER_LAYOUT_PRESETS.compact.tiers[1].maxScore, null)
+  assert.deepEqual(TIER_LAYOUT_PRESETS.fast.tiers.map(tier => tier.id), ['T1', 'T3'])
+
+  const base = buildBaseConfig({})
+  const compact = applyTierLayoutPreset(base.tiers, 'compact')
+  assert.deepEqual(Object.keys(compact).sort(), ['T1', 'T2', 'T4'])
+  assert.deepEqual(compact.T1.dsh, base.tiers.T1.dsh)
+  assert.equal(compact.T1.escalateTo, 'T2')
+  assert.equal(compact.T2.escalateTo, null)
+  assert.equal(compact.T4.role, 'review')
+  assert.equal(compact.T4.escalateTo, null)
+
+  const fast = applyTierLayoutPreset(base.tiers, 'fast')
+  assert.deepEqual(Object.keys(fast).sort(), ['T1', 'T3'])
+  assert.equal(fast.T1.maxScore, 2.5)
+  assert.equal(fast.T3.minScore, 2.5)
+  assert.equal(fast.T1.escalateTo, 'T3')
+
+  const normalized = normalizeTierEntries(compact, { authoritative: true, baseTiers: base.tiers })
+  assert.deepEqual(normalized.issues, [])
+})
 
