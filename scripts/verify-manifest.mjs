@@ -95,6 +95,7 @@ for (const file of [
   'scripts/build-client.mjs',
   'scripts/generate-market-index.mjs',
   'scripts/smoke-dsh.mjs',
+  'scripts/eval-routing.mjs',
   'scripts/verify-manifest.mjs',
   'scripts/verify-release.mjs',
   'test/router.test.mjs',

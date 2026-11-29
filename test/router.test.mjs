@@ -17,6 +17,11 @@ import { buildDoctorReport } from '../lib/router/doctor.js'
 import { applyEcosystemPolicies } from '../lib/router/policy.js'
 import { isLocalProviderId, listLocalProviderIds, resolveLocalModelRoutes } from '../lib/router/local-models.js'
 import { buildLegacyDoctorReport } from '../lib/diagnose-fallback.js'
+import { applyCapabilityPolicy, inferTaskRequirements, lookupCapabilities } from '../lib/model-capabilities.js'
+import { buildEvalReport, evalReportToCsv } from '../lib/eval-routing.js'
+import { listSessions, pruneSessions } from '../lib/sessions.js'
+import { assertPathWithin, isPathWithin, redactSecrets, redactText } from '../lib/guardrails.js'
+import { acquireWorktreeLock, isStaleLock, releaseWorktreeLock, worktreeLockPath } from '../lib/worktree-lock.js'
 import {
   EMPTY_DSH_ROUTE_INPUT,
   appendDshRoute,
@@ -1447,4 +1452,113 @@ test('buildDoctorReport surfaces catalog, subagent, CLI, local-model, and queue 
   assert.equal(localCheck.status, 'ok')
   assert.ok(localCheck.message.includes('disabled'))
 })
+
+test('capability policy demotes known-insufficient routes but keeps unknown ones', () => {
+  assert.equal(lookupCapabilities('gemini', 'gemini-4-hydrogen-high').vision, true)
+  assert.equal(lookupCapabilities('deepseek', 'deepseek-reasoner').vision, false)
+  assert.equal(lookupCapabilities('mystery', 'brand-new-model').known, false)
+
+  const vision = inferTaskRequirements('Inspect this screenshot and describe the UI')
+  assert.equal(vision.needsVision, true)
+
+  const routes = [
+    { kind: 'dsh', provider: 'deepseek', model: 'deepseek-reasoner', key: 'dsh:deepseek/deepseek-reasoner' },
+    { kind: 'dsh', provider: 'gemini', model: 'gemini-4-hydrogen-high', key: 'dsh:gemini/gemini-4-hydrogen-high' },
+    { kind: 'dsh', provider: 'mystery', model: 'brand-new-model', key: 'dsh:mystery/brand-new-model' },
+  ]
+  const ordered = applyCapabilityPolicy(routes, vision)
+  assert.deepEqual(ordered.candidates.map(c => c.key), [
+    'dsh:gemini/gemini-4-hydrogen-high',
+    'dsh:mystery/brand-new-model',
+    'dsh:deepseek/deepseek-reasoner',
+  ])
+  assert.ok(ordered.notes.some(note => note.includes('no vision support')))
+
+  const longTask = inferTaskRequirements('Summarize the entire repo; whole repo context')
+  const longOrdered = applyCapabilityPolicy(routes, { ...longTask, estimatedTokens: 300_000 })
+  assert.equal(longOrdered.candidates.at(-1).key, 'dsh:deepseek/deepseek-reasoner')
+})
+
+test('routing evaluation and session pruning aggregate the ledger reproducibly', () => {
+  const now = Date.now()
+  const runs = [
+    { runId: 'a', tier: 'T1', backend: 'dsh', status: 'completed', durationMs: 1000, sessionId: 's1', updatedAt: now },
+    { runId: 'b', tier: 'T1', backend: 'cli', status: 'failed', durationMs: 3000, escalatedFrom: 'T1', sessionId: 's2', updatedAt: now - 10 },
+    { runId: 'c', tier: 'T4', backend: 'cli', status: 'completed', durationMs: 5000, sessionId: 's2', updatedAt: now - 5, quality: { rating: 4 } },
+    { runId: 'd', tier: 'T2', backend: 'dsh', status: 'running' },
+  ]
+  const report = buildEvalReport(runs)
+  assert.equal(report.total, 4)
+  assert.equal(report.succeeded, 2)
+  assert.equal(report.failed, 1)
+  assert.equal(report.successRate, 0.5)
+  assert.equal(report.escalationRate, 0.25)
+  assert.equal(report.byTier.T1.total, 2)
+  assert.equal(report.byBackend.cli.total, 2)
+  assert.equal(report.avgRating, 4)
+  assert.ok(evalReportToCsv(report).includes('overall,all,4'))
+
+  const sessions = listSessions(runs)
+  assert.deepEqual(sessions.map(s => s.sessionId).sort(), ['s1', 's2'])
+  const pruned = pruneSessions(runs, { keep: 1, now })
+  assert.deepEqual(pruned.removed.map(r => r.runId), ['b', 'c'])
+  assert.ok(pruned.kept.some(r => r.runId === 'd'), 'runs without a session must be retained')
+})
+
+test('guardrails redact credentials and contain filesystem paths', () => {
+  const text = 'Authorization: Bearer abcdef123456 api_key=sk-live-1234567890 ghp_abcdefgh1234'
+  const redacted = redactText(text)
+  assert.ok(!redacted.includes('sk-live-1234567890'))
+  assert.ok(!redacted.includes('ghp_abcdefgh1234'))
+  assert.ok(redacted.includes('[redacted]'))
+  assert.deepEqual(redactSecrets({ error: 'token=secretvalue123', nested: ['sk-abcdefgh12'] }).error, 'token=[redacted]')
+
+  const root = mkdtempSync(join(tmpdir(), 'dsh-router-guard-'))
+  try {
+    assert.equal(isPathWithin(root, join(root, 'child', 'file.txt')), true)
+    assert.equal(isPathWithin(root, join(root, '..', 'outside.txt')), false)
+    assert.equal(assertPathWithin(root, join(root, 'ok.txt')), join(root, 'ok.txt'))
+    assert.throws(() => assertPathWithin(root, join(root, '..', 'escape.txt')), /outside the allowed root/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('worktree lock is exclusive, releasable, and recovers from stale owners', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'dsh-router-lock-'))
+  try {
+    const first = acquireWorktreeLock(repo)
+    assert.equal(first.acquired, true)
+    const second = acquireWorktreeLock(repo)
+    assert.equal(second.acquired, false)
+    assert.equal(second.reason, 'held')
+    first.release()
+    const third = acquireWorktreeLock(repo)
+    assert.equal(third.acquired, true)
+    third.release()
+
+    writeFileSync(worktreeLockPath(repo), JSON.stringify({ pid: 999_999_999, at: Date.now() - 10 * 60_000 }), 'utf8')
+    assert.equal(isStaleLock(worktreeLockPath(repo), { ttlMs: 60_000 }), true)
+    const recovered = acquireWorktreeLock(repo, { ttlMs: 60_000 })
+    assert.equal(recovered.acquired, true)
+    releaseWorktreeLock(repo)
+  } finally {
+    rmSync(repo, { recursive: true, force: true })
+  }
+})
+
+test('ledger feedback and session pruning RPC actions persist quality data', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-router-feedback-'))
+  try {
+    const store = new RouterStore({ filePath: join(dir, 'state.json') })
+    store.upsertRun({ runId: 'rt-q', tier: 'T2', backend: 'codex', status: 'completed', sessionId: 'sess-q' })
+    const updated = store.addFeedback('rt-q', { rating: 5, comment: 'good' })
+    assert.equal(updated.quality.rating, 5)
+    assert.equal(store.addFeedback('missing', { rating: 1 }), null)
+    assert.equal(store.replaceRuns([]), 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 
