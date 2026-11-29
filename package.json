@@ -55,8 +55,10 @@
     "test": "node --test --test-isolation=none test/router.test.mjs",
     "test:cli-smoke": "node --test --test-isolation=none test/cli-integration.mjs",
     "smoke:dsh": "node scripts/smoke-dsh.mjs",
+    "market:index": "node scripts/generate-market-index.mjs",
     "verify": "node scripts/verify-manifest.mjs",
-    "prepublishOnly": "npm run verify && npm test"
+    "release:check": "node scripts/verify-release.mjs",
+    "prepublishOnly": "npm run verify && npm test && npm run release:check"
   },
   "dsh": {
     "bundle": {

@@ -93,8 +93,10 @@ for (const file of [
   'client.js',
   ...libFiles,
   'scripts/build-client.mjs',
+  'scripts/generate-market-index.mjs',
   'scripts/smoke-dsh.mjs',
   'scripts/verify-manifest.mjs',
+  'scripts/verify-release.mjs',
   'test/router.test.mjs',
   'test/cli-integration.mjs',
 ]) {

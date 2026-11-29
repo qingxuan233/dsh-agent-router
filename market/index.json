@@ -1,0 +1,86 @@
+{
+  "format": 1,
+  "title": {
+    "en": "Multi-Agent Difficulty Router",
+    "zh": "多智能体难度路由器"
+  },
+  "description": {
+    "en": "Difficulty-based multi-agent routing for DeepSeek Harness, listed in the official plugin index format.",
+    "zh": "在 DeepSeek Harness 中按任务难度进行多智能体路由，使用官方插件索引格式发布。"
+  },
+  "metadata": {
+    "categories": {
+      "orchestration": {
+        "title": {
+          "en": "Orchestration",
+          "zh": "编排调度"
+        }
+      },
+      "multi-agent": {
+        "title": {
+          "en": "Multi-Agent",
+          "zh": "多智能体"
+        }
+      }
+    },
+    "labels": {
+      "model-routing": {
+        "title": {
+          "en": "Model routing",
+          "zh": "模型路由"
+        }
+      },
+      "local-cli": {
+        "title": {
+          "en": "Local CLIs",
+          "zh": "本机 CLI"
+        }
+      },
+      "cost-control": {
+        "title": {
+          "en": "Cost control",
+          "zh": "成本控制"
+        }
+      }
+    }
+  },
+  "plugins": [
+    {
+      "name": "dsh-agent-router",
+      "title": {
+        "en": "Multi-agent difficulty router",
+        "zh": "多智能体难度路由器"
+      },
+      "description": {
+        "en": "Routes tasks by difficulty (T1–T4) across native DSH subagents and local agent CLIs (Claude Code, Codex, Gemini, OpenCode) with an in-app Plugin Detail routing editor, profile-synced config, async background queue, adaptive EWMA ranking, dry-run route preview, session resume, and Git worktree diff/merge isolation.",
+        "zh": "按任务难度（T1–T4）将工作路由到 DSH 原生子智能体或本机 CLI（Claude Code、Codex、Gemini、OpenCode），支持 Profile 原生配置同步、插件详情页可视化配表、异步后台队列、EWMA 自适应排序、熔断降级、失败升阶、会话续接与 Worktree Diff/合入闭环。"
+      },
+      "icon": "icons/dsh-agent-router.svg",
+      "author": "liwenzhi",
+      "homepage": "https://github.com/qingxuan233/dsh-agent-router#readme",
+      "repository": {
+        "url": "https://github.com/qingxuan233/dsh-agent-router"
+      },
+      "metadata": {
+        "category": "orchestration",
+        "labels": [
+          "model-routing",
+          "local-cli",
+          "cost-control"
+        ]
+      },
+      "versions": [
+        {
+          "version": "1.3.0",
+          "publishTimestamp": 1795944828,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.1 <0.3.0-0"
+          }
+        }
+      ]
+    }
+  ]
+}

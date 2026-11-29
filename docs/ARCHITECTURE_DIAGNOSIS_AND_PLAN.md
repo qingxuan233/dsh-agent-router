@@ -310,6 +310,13 @@
 | 3.6 | 测试拆分按模块；启用 `--experimental-test-coverage` 并设门槛 | 解构后的护栏 | CI | 低 | 移除门槛 | P2 |
 | 3.7 | 文档同步：修正 `IMPLEMENTATION_PLAN.md` 的“规划/已完成”与打包数字；新增“官方规范对照”章节 | 文档漂移 | 文档 | 无 | 直接回滚文档 | P2 |
 
+**阶段 3 实施进度（2026-11-29，仅本地部分）**
+- 3.1 已完成：`market/index.json`（`format: 1`）+ `market/icons/dsh-agent-router.svg`，由 `scripts/generate-market-index.mjs` 生成；本地化标题/描述取自 `locale`，保留历史版本与 `publishTimestamp`，重复生成幂等。
+- 发布清单：`docs/RELEASE.md`（本地构建、索引、打包、对外发布与回滚；对外发布步骤默认暂停）。
+- 版本与打包校验：`scripts/verify-release.mjs` 校验 SemVer、索引与 `package.json` 对齐、图标 ≤32 KiB、`npm pack` 文件清单/命名/体积；已接入 `npm run release:check`、`prepublishOnly` 与 CI。
+- 按要求暂停：`npm publish`、市场索引上线、打 tag 等对外动作等待维护者确认。
+- 未做：3.2 locale 补齐、3.3/3.4 UI 清理与增强、3.5 Trusted Publishing、3.6 覆盖率门槛、3.7 文档全面同步。
+
 ---
 
 ## 6. 阶段顺序与依赖

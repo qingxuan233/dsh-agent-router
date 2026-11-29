@@ -23,5 +23,5 @@ jobs:
         run: npm run verify
       - name: Run unit tests
         run: npm test
-      - name: Dry-run npm package tarball
-        run: npm pack --dry-run
+      - name: Release and packaging gate
+        run: npm run release:check
