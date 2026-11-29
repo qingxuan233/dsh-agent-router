@@ -806,6 +806,14 @@ test('Config Standard Schema, volatile updates, and configEditor persistence wor
       adaptiveRanking: true,
     })
     assert.ok(!validated.issues && validated.value)
+    // Tier defaults are materialized for the Settings form and can be partially overridden.
+    const tierDefaults = validated.value.tiers.get()
+    assert.equal(tierDefaults.T1.escalateTo, 'T2')
+    assert.ok(tierDefaults.T1.dsh.length > 0 && tierDefaults.T1.cli.length > 0)
+    const overridden = RouterConfig['~standard'].validate({ tiers: { T2: { dsh: [] } } }).value.tiers.get()
+    assert.deepEqual(overridden.T2.dsh, [])
+    assert.ok(overridden.T2.cli.length > 0)
+    assert.equal(overridden.T3.escalateTo, null)
 
     const entry = { options: { id: 'agent-router', config: {} } }
     const registered = new Map()
@@ -819,7 +827,13 @@ test('Config Standard Schema, volatile updates, and configEditor persistence wor
             entries: () => [entry],
             async edit(targetEntry, fn) {
               assert.equal(targetEntry, entry)
-              entry.options.config = fn(entry.options.config, {})
+              const next = fn(entry.options.config, {})
+              assert.deepEqual(
+                Object.keys(next).filter(key => next[key] === undefined),
+                [],
+                'configEditor payload must not contain undefined keys',
+              )
+              entry.options.config = next
             },
           }
         }

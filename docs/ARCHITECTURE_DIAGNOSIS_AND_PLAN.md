@@ -243,6 +243,15 @@
 - `dsh --profile <tmp> --dump-config` 输出包含 `agent-router` 行。
 - 插件详情页保存一次配置后，Profile `cordis.patch.yml` 与 `getState().config` 完全一致。
 
+**0.7 真实 Settings 走查结论（2026-11-29，DSH 0.2.2-rc.5）**
+
+在临时 profile（`@deepseek-ai/dsh-base` + `dsh-web-app` + 本包 bundle）中启动真实 Web UI 验证：
+
+- 插件列表显示「多智能体难度路由器」且已启用；配置页完整渲染 CLI 探测、调度账本、全局策略、T1–T4 路由表、试算框与最近记录，控制台无错误。
+- 「恢复默认策略」正常：提示恢复成功，字段回到默认值（冷却 180s / 超时 300s / 并发 3）。
+- 「保存配置」最初失败：`Configuration for "agent-router" is overridden by a home patch or command-line overlay`。根因是保存载荷带有 `ledgerFile: undefined`，configEditor 以 `isDeepStrictEqual` 比对 YAML 回读结果时不相等。已在 `saveRouterConfig()` 中剔除 `undefined` 键修复；复测保存冷却 181s 成功写入 `cordis.patch.yml`，刷新后仍为 181s，来源显示 `profile-patch`。
+- 结论：手写 Config 垫片可被真实 Settings / configEditor 正常消费；2.1 采用「先兼容」策略，暂不替换为 `@deepseek-ai/schemastery`（link 安装下无法从插件 realpath 解析，且当前不需要自动表单）。
+
 ### 阶段 1（P1）：解构 Host 与 Client，建立单一事实源
 
 | 编号 | 改动 | 动机 | 影响范围 | 风险 | 回滚 | 优先级 |
@@ -277,6 +286,14 @@
 - 后台任务在 Session 中产生 `job/registered` 与 `job/settled`，取消走 `job_kill` 或插件卡片取消。
 - 工具非法参数返回结构化错误；`output.schema` 与返回字段一致。
 - `verify-manifest.mjs` 不再依赖正则比对端点列表。
+
+**阶段 2 实施进度（2026-11-29）**
+- 已完成：
+  - 2.2 `tiers.T1-T4` 在 Schema 与 `validateRouterConfig()` 中物化默认值；用户覆盖仍按层合并（空数组可显式清空）。
+  - 2.3 `apply()` 在 `ctx.settings` 可用时调用 `configure({ auto: false })`，明确本插件自带设置页。
+  - 2.7 后台完成通知使用 `source: { kind: 'tool', callId }` 标注真实来源，缺失 callId 时回退 `kind: 'user'`。
+  - 0.7 走查中发现的保存失败已由 `saveRouterConfig()` 剔除 `undefined` 键修复，并加单测护栏。
+- 待完成：2.1（暂按「先兼容」保留垫片）、2.4（`ctx.jobs` 迁移）、2.5（工具参数/输出契约收紧）、2.6（Typert 契约单源生成）。
 
 ### 阶段 3（P2）：产品化、发布与可观测性
 
