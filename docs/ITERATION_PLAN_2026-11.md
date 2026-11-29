@@ -1,5 +1,8 @@
 # dsh-agent-router 迭代方案（2026-11）
 
+> **状态：历史归档。** 本文记录 `1.3.0` 时期的规划，其中关于固定四档、旧 RPC 数量与旧配置
+> 结构的内容已不再准确；当前行为以 `README.md` / `README.en.md` 与代码为准。
+
 > 基线：`dsh-agent-router@1.3.0`（本地 `main` HEAD `2fa4f40`）
 > 范围：**仅方案，不改代码**
 > 关联文档：`docs/ARCHITECTURE_DIAGNOSIS_AND_PLAN.md`、`docs/IMPLEMENTATION_PLAN.md`、`docs/RELEASE.md`

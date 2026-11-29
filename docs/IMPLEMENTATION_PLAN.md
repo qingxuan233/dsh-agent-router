@@ -1,5 +1,8 @@
 # dsh-agent-router 实施方案与产品演进路线
 
+> **状态：历史归档。** 本文记录 `1.1.0 → 1.3.0` 的设计与接力计划，版本号、能力清单与配置
+> 结构已过期；当前行为以 `README.md` / `README.en.md` 与代码为准。
+
 > 文档版本：v1.3.0  
 > 仓库地址：https://github.com/qingxuan233/dsh-agent-router  
 > 更新日期：2026-11-29  
