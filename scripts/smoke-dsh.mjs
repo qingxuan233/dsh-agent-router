@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 /**
- * Real DSH load smoke test.
+ * Plugin smoke test with two phases:
  *
- * Creates a throwaway DSH_HOME with a minimal profile that links this package,
- * then runs `dsh --profile smoke --dump-config` and asserts that the composed
- * config contains the dsh-agent-router bundle layer and plugin row.
+ * 1. Activation: imports the packaged entry (`index.js`), applies it to a
+ *    minimal ctx, and asserts that the 4 tools and the full RPC surface are
+ *    registered. This catches packaging/build breakage that `--dump-config`
+ *    alone cannot see.
+ * 2. Real DSH composition: creates a throwaway DSH_HOME with a minimal profile
+ *    that links this package, runs `dsh --profile smoke --dump-config`, and
+ *    asserts the composed config contains the bundle layer and plugin row.
  *
- * Skips cleanly when `dsh` is not installed, so it is safe to run locally and
- * in environments without a DSH CLI.
+ * Phase 2 skips cleanly when `dsh` is not installed; phase 1 always runs.
  */
 
 import { spawnSync } from 'node:child_process'
@@ -16,8 +19,54 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { Config as RouterConfigSchema, apply } from '../index.js'
+import { RPC_ENDPOINTS } from '../lib/rpc-contract.js'
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const isWindows = process.platform === 'win32'
+const EXPECTED_TOOLS = ['router_plan', 'router_dispatch', 'router_continue', 'router_status']
+
+async function runActivationSmoke() {
+  const tools = new Map()
+  const provided = new Map()
+  const ctx = {
+    logger: { info() {}, warn() {}, error() {} },
+    get: () => undefined,
+    provide(key, value) { provided.set(key, value) },
+    tools: {
+      register(definition) { tools.set(definition.name, definition) },
+      get(name) { return tools.get(name) },
+    },
+    systemPrompt: { section() {} },
+    agents: { get: () => undefined },
+    subagents: {},
+  }
+  const home = mkdtempSync(join(tmpdir(), 'dsh-agent-router-activation-'))
+  try {
+    if (!RouterConfigSchema) throw new Error('packaged entry does not export Config')
+    apply(ctx, { ledgerFile: join(home, 'state.json') })
+
+    const missingTools = EXPECTED_TOOLS.filter(name => !tools.has(name))
+    if (missingTools.length > 0) {
+      throw new Error(`activation registered no tool(s): ${missingTools.join(', ')}`)
+    }
+    const rpc = provided.get('dsh-agent-router')
+    if (!rpc) throw new Error('activation did not provide the dsh-agent-router RPC service')
+    const missingRpc = RPC_ENDPOINTS.filter(name => typeof rpc[name] !== 'function')
+    if (missingRpc.length > 0) {
+      throw new Error(`RPC service is missing endpoint(s): ${missingRpc.join(', ')}`)
+    }
+
+    // Exercise one read-only RPC end to end so activation is more than registration.
+    const plan = await rpc.testPlan({ task: 'Summarize the docs folder' })
+    if (!plan || !plan.classification?.tier) {
+      throw new Error('testPlan returned no classification after activation')
+    }
+    return `${EXPECTED_TOOLS.length} tools, ${RPC_ENDPOINTS.length} RPC endpoints`
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+}
 
 function findDsh() {
   if (process.env.DSH_BIN) return process.env.DSH_BIN
@@ -47,13 +96,12 @@ function runDumpConfig(home, dshBin) {
   return spawnSync(dshBin || 'dsh', args, { env, encoding: 'utf8', timeout: 180_000 })
 }
 
+const activationInfo = await runActivationSmoke()
+
 const dshBin = findDsh()
-if (!dshBin && !process.env.DSH_BIN) {
-  // On Windows `dsh` may be an npm shim that still resolves through cmd.exe.
-  if (!isWindows) {
-    console.log('smoke-dsh: SKIP (dsh not found on PATH)')
-    process.exit(0)
-  }
+if (!dshBin && !process.env.DSH_BIN && !isWindows) {
+  console.log(`smoke-dsh: OK (activation: ${activationInfo}; config composition SKIPPED: dsh not found on PATH)`)
+  process.exit(0)
 }
 
 const home = mkdtempSync(join(tmpdir(), 'dsh-agent-router-smoke-'))
@@ -74,7 +122,7 @@ try {
   const output = `${result.stdout || ''}${result.stderr || ''}`
   const missing = /not recognized as an internal or external command|不是内部或外部命令|command not found|ENOENT/i.test(output)
   if (missing) {
-    console.log('smoke-dsh: SKIP (dsh CLI not available)')
+    console.log(`smoke-dsh: OK (activation: ${activationInfo}; config composition SKIPPED: dsh CLI not available)`)
     process.exit(0)
   }
   if (result.error) throw result.error
@@ -94,7 +142,7 @@ try {
     }
   }
 
-  console.log('smoke-dsh: OK (dsh loaded dsh-agent-router via a temporary profile)')
+  console.log(`smoke-dsh: OK (activation: ${activationInfo}; dsh loaded dsh-agent-router via a temporary profile)`)
 } finally {
   rmSync(home, { recursive: true, force: true })
 }
