@@ -361,11 +361,12 @@ test('Typert RPC live config updates take effect immediately without restart and
 
     apply(fakeCtx, { ledgerFile: join(dir, 'state.json'), preferBackend: 'dsh' })
 
-    assert.equal(TYPERT.invocations.length, 13)
+    assert.equal(TYPERT.invocations.length, RPC_ENDPOINTS.length)
     assert.equal(typertRegistered.length, 1)
     const rpc = provided.get('dsh-agent-router')
     assert.ok(rpc && rpc.typertRemote.namespace === 'dsh-agent-router')
     assert.equal(typeof rpc.diagnose, 'function')
+    assert.equal(typeof rpc.checkUpdate, 'function')
     const rpcDoctor = await rpc.diagnose()
     assert.ok(Array.isArray(rpcDoctor.checks))
     assert.ok(rpcDoctor.checks.some(chk => chk.id === 'dsh-catalog'))

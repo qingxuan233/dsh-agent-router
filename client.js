@@ -193,6 +193,24 @@ window.__ModuleLoader__.load({
       prefer_dsh: 'dsh (native subagents first)',
       prefer_cli: 'cli (local CLIs first)',
       prefer_named: '{name} (pin this CLI)',
+      update_title: 'Version & Updates',
+      update_subtitle: 'Checks the GitHub branch for a newer package version. Network failures never affect routing.',
+      update_check: 'Check for Updates',
+      update_checking: 'Checking…',
+      update_current: 'Current version {version}',
+      update_badge: 'Update {version} available',
+      update_available: 'New version {version} available (current {current})',
+      update_latest: 'Up to date ({version})',
+      update_ahead: 'This build is newer than the GitHub branch.',
+      update_failed: 'Unable to check for updates: {error}',
+      update_offline_hint: 'Offline or GitHub unreachable. Routing, settings, and diagnostics keep working.',
+      update_command_hint: 'Run in the DSH profile directory, then restart DSH:',
+      update_copy: 'Copy command',
+      update_copied: 'Update command copied to the clipboard.',
+      update_open: 'Open on GitHub',
+      update_npm_hint: 'Installed from npm instead? Run: {command}',
+      update_checked_at: 'Checked {at}',
+      update_idle: 'Update status has not been checked yet.',
     }
 
     const DICT_ZH = {
@@ -332,6 +350,24 @@ window.__ModuleLoader__.load({
       prefer_dsh: 'dsh（优先 DSH 原生子智能体）',
       prefer_cli: 'cli（优先本机外部 CLI）',
       prefer_named: '{name}（优先使用该 CLI）',
+      update_title: '版本与更新',
+      update_subtitle: '检查 GitHub 分支上是否有更新版本；离线或网络失败不影响路由与配置。',
+      update_check: '检测更新',
+      update_checking: '正在检测…',
+      update_current: '当前版本 {version}',
+      update_badge: '可更新至 {version}',
+      update_available: '发现新版本 {version}（当前 {current}）',
+      update_latest: '已是最新版本（{version}）',
+      update_ahead: '当前本地版本高于 GitHub 分支。',
+      update_failed: '无法检测更新：{error}',
+      update_offline_hint: '离线或 GitHub 不可达；路由、设置与诊断仍可正常使用。',
+      update_command_hint: '在 DSH profile 目录执行以下命令，然后重启 DSH：',
+      update_copy: '复制命令',
+      update_copied: '更新命令已复制到剪贴板。',
+      update_open: '在 GitHub 查看',
+      update_npm_hint: '如果是从 npm 安装：{command}',
+      update_checked_at: '检测时间 {at}',
+      update_idle: '尚未检测更新状态。',
     }
 
     const CSS = `
@@ -368,6 +404,7 @@ window.__ModuleLoader__.load({
 .dar-btn{appearance:none;height:30px;padding:0 12px;border:.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer;}
 .dar-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}
 .dar-btn:disabled{opacity:.45;cursor:default;}
+.dar-code{display:block;margin:4px 0;padding:8px 10px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-3);border:.5px solid var(--dsw-alias-border-l2);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all;}
 .dar-btn.primary{background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-layer-3);border-color:transparent;font-weight:500;}
 .dar-btn.small{height:26px;padding:0 8px;font-size:11px;}
 .dar-btn.danger{color:var(--dsw-alias-state-error-primary);}
@@ -414,6 +451,7 @@ window.__ModuleLoader__.load({
       'exportConfig',
       'importConfig',
       'exportMetrics',
+      'checkUpdate',
     ])
 
     /**
@@ -822,6 +860,8 @@ window.__ModuleLoader__.load({
           const [dragState, setDragState] = useState(null)
           const [importText, setImportText] = useState('')
           const [exportJson, setExportJson] = useState(null)
+          const [updateInfo, setUpdateInfo] = useState(null)
+          const [updateLoading, setUpdateLoading] = useState(false)
 
           async function loadState(preserveDraft = false) {
             setLoading(true)
@@ -857,6 +897,20 @@ window.__ModuleLoader__.load({
           }, [activeJobCount])
 
           const dirty = state && draft && JSON.stringify(state.config) !== JSON.stringify(draft)
+          const contractMatches = Boolean(state?.contract?.version) && state.contract.version === contractVersion()
+
+          // Non-blocking update probe: only after the Host/Client contract matches.
+          // Failures are kept inside the update panel and never block routing.
+          useEffect(() => {
+            if (!contractMatches) return undefined
+            let alive = true
+            setUpdateLoading(true)
+            callRemote('checkUpdate', {})
+              .then((res) => { if (alive) setUpdateInfo(res) })
+              .catch((err) => { if (alive) setUpdateInfo({ ok: false, error: describe(err) }) })
+              .finally(() => { if (alive) setUpdateLoading(false) })
+            return () => { alive = false }
+          }, [contractMatches])
 
           function updateTier(tier, updater) {
             setNotice(null)
@@ -1083,6 +1137,33 @@ window.__ModuleLoader__.load({
             }
           }
 
+          async function handleCheckUpdate(force) {
+            setUpdateLoading(true)
+            try {
+              setUpdateInfo(await callRemote('checkUpdate', force ? { force: true } : {}))
+            } catch (err) {
+              setUpdateInfo({ ok: false, error: describe(err) })
+            } finally {
+              setUpdateLoading(false)
+            }
+          }
+
+          async function handleCopyUpdateCommand() {
+            const command = updateInfo?.updateCommand
+            if (!command) return
+            try {
+              if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+                throw new Error('clipboard unavailable')
+              }
+              await navigator.clipboard.writeText(command)
+              setError(null)
+              setNotice(t('update_copied'))
+            } catch (err) {
+              setNotice(null)
+              setError(describe(err))
+            }
+          }
+
           if (loading && !state) {
             return h('div', { className: 'dar-wrap' },
               h('style', null, CSS),
@@ -1161,6 +1242,9 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'dar-badge ' + (configSource !== 'default' ? 'ok' : 'off') }, sourceLabel),
                   h('span', { className: 'dar-badge off' },
                     t('config_version_badge', { version: state?.config?.configVersion ?? 1 })),
+                  updateInfo?.hasUpdate
+                    ? h('span', { className: 'dar-badge warn' }, t('update_badge', { version: updateInfo.latestVersion }))
+                    : null,
                   state?.hasLegacyOverride
                     ? h('button', {
                         type: 'button',
@@ -1766,6 +1850,63 @@ window.__ModuleLoader__.load({
                               ? h('span', { className: 'dar-item-meta' }, t('doctor_hint_label') + ': ' + check.hint)
                               : null)))))
                   : null),
+
+              // Version & update status (read-only, network failures are contained)
+              h('div', { className: 'dar-box' },
+                h('div', { className: 'dar-head' },
+                  h('div', null,
+                    h('div', { className: 'dar-box-title' }, t('update_title')),
+                    h('p', { className: 'dar-sub' }, t('update_subtitle'))),
+                  h('button', {
+                    type: 'button',
+                    className: 'dar-btn small',
+                    disabled: updateLoading,
+                    onClick: () => void handleCheckUpdate(true),
+                  }, updateLoading ? t('update_checking') : t('update_check'))),
+                updateInfo
+                  ? h('div', { className: 'dar-list' },
+                      h('div', { className: 'dar-row' },
+                        h('span', {
+                          className: 'dar-badge ' + (updateInfo.ok ? (updateInfo.hasUpdate ? 'warn' : 'ok') : 'off'),
+                        }, updateInfo.ok
+                          ? (updateInfo.hasUpdate
+                              ? t('update_available', { version: updateInfo.latestVersion, current: updateInfo.currentVersion })
+                              : t('update_latest', { version: updateInfo.currentVersion }))
+                          : t('update_failed', { error: updateInfo.error || 'unknown' })),
+                        updateInfo.currentVersion
+                          ? h('span', { className: 'dar-sub' }, t('update_current', { version: updateInfo.currentVersion }))
+                          : null),
+                      updateInfo.ok && updateInfo.ahead
+                        ? h('span', { className: 'dar-sub' }, t('update_ahead'))
+                        : null,
+                      updateInfo.ok && updateInfo.hasUpdate
+                        ? h('div', null,
+                            h('span', { className: 'dar-sub' }, t('update_command_hint')),
+                            h('code', { className: 'dar-code' }, updateInfo.updateCommand),
+                            h('div', { className: 'dar-row' },
+                              h('button', {
+                                type: 'button',
+                                className: 'dar-btn small',
+                                onClick: () => void handleCopyUpdateCommand(),
+                              }, t('update_copy')),
+                              updateInfo.releasesUrl
+                                ? h('a', {
+                                    className: 'dar-btn small',
+                                    href: updateInfo.releasesUrl,
+                                    target: '_blank',
+                                    rel: 'noreferrer',
+                                    style: { display: 'inline-flex', alignItems: 'center', textDecoration: 'none' },
+                                  }, t('update_open'))
+                                : null),
+                            h('span', { className: 'dar-sub' }, t('update_npm_hint', { command: updateInfo.npmCommand || 'pnpm add dsh-agent-router@latest' })))
+                        : null,
+                      !updateInfo.ok
+                        ? h('span', { className: 'dar-sub' }, t('update_offline_hint'))
+                        : null,
+                      updateInfo.checkedAt
+                        ? h('span', { className: 'dar-sub' }, t('update_checked_at', { at: new Date(updateInfo.checkedAt).toLocaleTimeString() }))
+                        : null)
+                  : h('p', { className: 'dar-sub' }, t('update_idle'))),
 
               // Active background CLI jobs
               activeJobs.length > 0

@@ -54,11 +54,11 @@
   ],
   "scripts": {
     "build:client": "node scripts/build-client.mjs",
-    "test": "node --test --test-isolation=none test/router.test.mjs test/cli-fixtures.test.mjs test/e2e.test.mjs",
+    "test": "node --test --test-isolation=none test/router.test.mjs test/cli-fixtures.test.mjs test/e2e.test.mjs test/update-check.test.mjs",
     "test:cli-smoke": "node --test --test-isolation=none test/cli-integration.mjs",
     "test:cli-fixtures": "node --test --test-isolation=none test/cli-fixtures.test.mjs",
     "test:e2e": "node --test --test-isolation=none test/e2e.test.mjs",
-    "test:coverage": "node --test --experimental-test-coverage --test-isolation=none test/router.test.mjs test/cli-fixtures.test.mjs test/e2e.test.mjs",
+    "test:coverage": "node --test --experimental-test-coverage --test-isolation=none test/router.test.mjs test/cli-fixtures.test.mjs test/e2e.test.mjs test/update-check.test.mjs",
     "smoke:dsh": "node scripts/smoke-dsh.mjs",
     "eval:routing": "node scripts/eval-routing.mjs",
     "market:index": "node scripts/generate-market-index.mjs",

@@ -102,6 +102,7 @@ for (const file of [
   'test/cli-integration.mjs',
   'test/cli-fixtures.test.mjs',
   'test/e2e.test.mjs',
+  'test/update-check.test.mjs',
 ]) {
   execFileSync(process.execPath, ['--check', join(root, file)], { stdio: 'inherit' })
 }

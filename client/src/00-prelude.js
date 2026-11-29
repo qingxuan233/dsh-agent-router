@@ -193,6 +193,24 @@ window.__ModuleLoader__.load({
       prefer_dsh: 'dsh (native subagents first)',
       prefer_cli: 'cli (local CLIs first)',
       prefer_named: '{name} (pin this CLI)',
+      update_title: 'Version & Updates',
+      update_subtitle: 'Checks the GitHub branch for a newer package version. Network failures never affect routing.',
+      update_check: 'Check for Updates',
+      update_checking: 'Checking…',
+      update_current: 'Current version {version}',
+      update_badge: 'Update {version} available',
+      update_available: 'New version {version} available (current {current})',
+      update_latest: 'Up to date ({version})',
+      update_ahead: 'This build is newer than the GitHub branch.',
+      update_failed: 'Unable to check for updates: {error}',
+      update_offline_hint: 'Offline or GitHub unreachable. Routing, settings, and diagnostics keep working.',
+      update_command_hint: 'Run in the DSH profile directory, then restart DSH:',
+      update_copy: 'Copy command',
+      update_copied: 'Update command copied to the clipboard.',
+      update_open: 'Open on GitHub',
+      update_npm_hint: 'Installed from npm instead? Run: {command}',
+      update_checked_at: 'Checked {at}',
+      update_idle: 'Update status has not been checked yet.',
     }
 
     const DICT_ZH = {
@@ -332,6 +350,24 @@ window.__ModuleLoader__.load({
       prefer_dsh: 'dsh（优先 DSH 原生子智能体）',
       prefer_cli: 'cli（优先本机外部 CLI）',
       prefer_named: '{name}（优先使用该 CLI）',
+      update_title: '版本与更新',
+      update_subtitle: '检查 GitHub 分支上是否有更新版本；离线或网络失败不影响路由与配置。',
+      update_check: '检测更新',
+      update_checking: '正在检测…',
+      update_current: '当前版本 {version}',
+      update_badge: '可更新至 {version}',
+      update_available: '发现新版本 {version}（当前 {current}）',
+      update_latest: '已是最新版本（{version}）',
+      update_ahead: '当前本地版本高于 GitHub 分支。',
+      update_failed: '无法检测更新：{error}',
+      update_offline_hint: '离线或 GitHub 不可达；路由、设置与诊断仍可正常使用。',
+      update_command_hint: '在 DSH profile 目录执行以下命令，然后重启 DSH：',
+      update_copy: '复制命令',
+      update_copied: '更新命令已复制到剪贴板。',
+      update_open: '在 GitHub 查看',
+      update_npm_hint: '如果是从 npm 安装：{command}',
+      update_checked_at: '检测时间 {at}',
+      update_idle: '尚未检测更新状态。',
     }
 
     const CSS = `
@@ -368,6 +404,7 @@ window.__ModuleLoader__.load({
 .dar-btn{appearance:none;height:30px;padding:0 12px;border:.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer;}
 .dar-btn:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover);}
 .dar-btn:disabled{opacity:.45;cursor:default;}
+.dar-code{display:block;margin:4px 0;padding:8px 10px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-3);border:.5px solid var(--dsw-alias-border-l2);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all;}
 .dar-btn.primary{background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-layer-3);border-color:transparent;font-weight:500;}
 .dar-btn.small{height:26px;padding:0 8px;font-size:11px;}
 .dar-btn.danger{color:var(--dsw-alias-state-error-primary);}

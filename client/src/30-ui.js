@@ -45,6 +45,8 @@
           const [dragState, setDragState] = useState(null)
           const [importText, setImportText] = useState('')
           const [exportJson, setExportJson] = useState(null)
+          const [updateInfo, setUpdateInfo] = useState(null)
+          const [updateLoading, setUpdateLoading] = useState(false)
 
           async function loadState(preserveDraft = false) {
             setLoading(true)
@@ -80,6 +82,20 @@
           }, [activeJobCount])
 
           const dirty = state && draft && JSON.stringify(state.config) !== JSON.stringify(draft)
+          const contractMatches = Boolean(state?.contract?.version) && state.contract.version === contractVersion()
+
+          // Non-blocking update probe: only after the Host/Client contract matches.
+          // Failures are kept inside the update panel and never block routing.
+          useEffect(() => {
+            if (!contractMatches) return undefined
+            let alive = true
+            setUpdateLoading(true)
+            callRemote('checkUpdate', {})
+              .then((res) => { if (alive) setUpdateInfo(res) })
+              .catch((err) => { if (alive) setUpdateInfo({ ok: false, error: describe(err) }) })
+              .finally(() => { if (alive) setUpdateLoading(false) })
+            return () => { alive = false }
+          }, [contractMatches])
 
           function updateTier(tier, updater) {
             setNotice(null)
@@ -306,6 +322,33 @@
             }
           }
 
+          async function handleCheckUpdate(force) {
+            setUpdateLoading(true)
+            try {
+              setUpdateInfo(await callRemote('checkUpdate', force ? { force: true } : {}))
+            } catch (err) {
+              setUpdateInfo({ ok: false, error: describe(err) })
+            } finally {
+              setUpdateLoading(false)
+            }
+          }
+
+          async function handleCopyUpdateCommand() {
+            const command = updateInfo?.updateCommand
+            if (!command) return
+            try {
+              if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+                throw new Error('clipboard unavailable')
+              }
+              await navigator.clipboard.writeText(command)
+              setError(null)
+              setNotice(t('update_copied'))
+            } catch (err) {
+              setNotice(null)
+              setError(describe(err))
+            }
+          }
+
           if (loading && !state) {
             return h('div', { className: 'dar-wrap' },
               h('style', null, CSS),
@@ -384,6 +427,9 @@
                   h('span', { className: 'dar-badge ' + (configSource !== 'default' ? 'ok' : 'off') }, sourceLabel),
                   h('span', { className: 'dar-badge off' },
                     t('config_version_badge', { version: state?.config?.configVersion ?? 1 })),
+                  updateInfo?.hasUpdate
+                    ? h('span', { className: 'dar-badge warn' }, t('update_badge', { version: updateInfo.latestVersion }))
+                    : null,
                   state?.hasLegacyOverride
                     ? h('button', {
                         type: 'button',
@@ -989,6 +1035,63 @@
                               ? h('span', { className: 'dar-item-meta' }, t('doctor_hint_label') + ': ' + check.hint)
                               : null)))))
                   : null),
+
+              // Version & update status (read-only, network failures are contained)
+              h('div', { className: 'dar-box' },
+                h('div', { className: 'dar-head' },
+                  h('div', null,
+                    h('div', { className: 'dar-box-title' }, t('update_title')),
+                    h('p', { className: 'dar-sub' }, t('update_subtitle'))),
+                  h('button', {
+                    type: 'button',
+                    className: 'dar-btn small',
+                    disabled: updateLoading,
+                    onClick: () => void handleCheckUpdate(true),
+                  }, updateLoading ? t('update_checking') : t('update_check'))),
+                updateInfo
+                  ? h('div', { className: 'dar-list' },
+                      h('div', { className: 'dar-row' },
+                        h('span', {
+                          className: 'dar-badge ' + (updateInfo.ok ? (updateInfo.hasUpdate ? 'warn' : 'ok') : 'off'),
+                        }, updateInfo.ok
+                          ? (updateInfo.hasUpdate
+                              ? t('update_available', { version: updateInfo.latestVersion, current: updateInfo.currentVersion })
+                              : t('update_latest', { version: updateInfo.currentVersion }))
+                          : t('update_failed', { error: updateInfo.error || 'unknown' })),
+                        updateInfo.currentVersion
+                          ? h('span', { className: 'dar-sub' }, t('update_current', { version: updateInfo.currentVersion }))
+                          : null),
+                      updateInfo.ok && updateInfo.ahead
+                        ? h('span', { className: 'dar-sub' }, t('update_ahead'))
+                        : null,
+                      updateInfo.ok && updateInfo.hasUpdate
+                        ? h('div', null,
+                            h('span', { className: 'dar-sub' }, t('update_command_hint')),
+                            h('code', { className: 'dar-code' }, updateInfo.updateCommand),
+                            h('div', { className: 'dar-row' },
+                              h('button', {
+                                type: 'button',
+                                className: 'dar-btn small',
+                                onClick: () => void handleCopyUpdateCommand(),
+                              }, t('update_copy')),
+                              updateInfo.releasesUrl
+                                ? h('a', {
+                                    className: 'dar-btn small',
+                                    href: updateInfo.releasesUrl,
+                                    target: '_blank',
+                                    rel: 'noreferrer',
+                                    style: { display: 'inline-flex', alignItems: 'center', textDecoration: 'none' },
+                                  }, t('update_open'))
+                                : null),
+                            h('span', { className: 'dar-sub' }, t('update_npm_hint', { command: updateInfo.npmCommand || 'pnpm add dsh-agent-router@latest' })))
+                        : null,
+                      !updateInfo.ok
+                        ? h('span', { className: 'dar-sub' }, t('update_offline_hint'))
+                        : null,
+                      updateInfo.checkedAt
+                        ? h('span', { className: 'dar-sub' }, t('update_checked_at', { at: new Date(updateInfo.checkedAt).toLocaleTimeString() }))
+                        : null)
+                  : h('p', { className: 'dar-sub' }, t('update_idle'))),
 
               // Active background CLI jobs
               activeJobs.length > 0
