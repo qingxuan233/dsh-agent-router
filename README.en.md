@@ -164,7 +164,7 @@ The Plugin Detail page offers three one-click layouts. Only names and score rang
 
 - **Add**: enter a name and choose a template (blank normal / light / standard / hard / review). The plugin generates the id and score range; appending after an unbounded tier automatically caps that tier's upper bound.
 - **Remove**: confirmation required; at least one normal tier must remain; any `escalateTo` pointing at the removed tier is rewritten to its escalation target or the next normal tier.
-- **Review tier**: `role: review`; excluded from score mapping and only selected for review/audit intent. If no review tier exists, review tasks use the highest normal tier.
+- **Review tier**: `role: review`; excluded from score mapping and only selected for review/audit intent. If several review tiers exist, the one that sorts first by id handles review intent (the others stay reachable via an explicit tier or an escalation target). If no review tier exists, review tasks use the highest normal tier.
 - **Escalation**: the dropdown shows tier names; normal tiers may target any other tier, and review tiers default to no escalation.
 
 ### Score ranges (advanced)

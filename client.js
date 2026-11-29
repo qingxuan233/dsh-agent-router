@@ -902,12 +902,17 @@ window.__ModuleLoader__.load({
       for (let i = 1; i < normals.length; i += 1) {
         const prev = normals[i - 1][1]
         const current = normals[i][1]
-        if (prev.maxScore === null || current.minScore < prev.maxScore) {
-          issues.push(`档位「${prev.name}」与「${current.name}」的分数区间重叠`)
-          const nextMin = prev.maxScore === null ? round(prev.minScore + 1) : prev.maxScore
-          current.minScore = nextMin
-          if (current.maxScore !== null && current.maxScore <= current.minScore) current.maxScore = null
-        }
+        if (prev.maxScore !== null && current.minScore >= prev.maxScore) continue
+        issues.push(`档位「${prev.name}」与「${current.name}」的分数区间重叠`)
+        // A bounded previous tier already has a usable boundary. An unbounded one
+        // must be narrowed here as well, otherwise it keeps swallowing the current
+        // tier's range and the overlap is never actually repaired.
+        const boundary = prev.maxScore !== null
+          ? prev.maxScore
+          : (current.minScore > prev.minScore ? current.minScore : round(prev.minScore + 1))
+        prev.maxScore = boundary
+        current.minScore = boundary
+        if (current.maxScore !== null && current.maxScore <= boundary) current.maxScore = null
       }
     }
 

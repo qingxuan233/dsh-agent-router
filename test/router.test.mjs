@@ -1892,3 +1892,102 @@ test('tier layout presets expose compact and fast templates and preserve matchin
   assert.deepEqual(normalized.issues, [])
 })
 
+test('tier range repair narrows an unbounded tier instead of leaving the overlap', () => {
+  const repaired = normalizeTierEntries({
+    quick: { name: '快速', role: 'normal', minScore: 0, maxScore: null },
+    deep: { name: '深度', role: 'normal', minScore: 2, maxScore: 4 },
+    audit: { name: '审查', role: 'review' },
+  }, { authoritative: true })
+  assert.equal(repaired.tiers.quick.maxScore, 2)
+  assert.equal(repaired.tiers.deep.minScore, 2)
+  assert.equal(repaired.tiers.deep.maxScore, 4)
+  assert.ok(repaired.issues.some(issue => issue.includes('重叠')))
+  assert.deepEqual(validateTierEntries(repaired.tiers), [])
+
+  // Equal lower bounds need a one-point boundary so both tiers stay valid.
+  const sameStart = normalizeTierEntries({
+    a: { name: 'A', role: 'normal', minScore: 1, maxScore: null },
+    b: { name: 'B', role: 'normal', minScore: 1, maxScore: 3 },
+  }, { authoritative: true })
+  assert.equal(sameStart.tiers.a.maxScore, 2)
+  assert.equal(sameStart.tiers.b.minScore, 2)
+  assert.equal(sameStart.tiers.b.maxScore, 3)
+  assert.deepEqual(validateTierEntries(sameStart.tiers), [])
+
+  // Already-disjoint ranges stay untouched.
+  const disjoint = normalizeTierEntries({
+    a: { name: 'A', role: 'normal', minScore: 0, maxScore: 2 },
+    b: { name: 'B', role: 'normal', minScore: 2, maxScore: 4 },
+  }, { authoritative: true })
+  assert.deepEqual(disjoint.issues, [])
+  assert.equal(disjoint.tiers.a.maxScore, 2)
+  assert.equal(disjoint.tiers.b.minScore, 2)
+})
+
+test('hand-edited or hand-imported overlapping ranges are repaired for profile use', () => {
+  const payload = {
+    configVersion: CONFIG_VERSION,
+    tierLayout: 'custom',
+    tiers: {
+      quick: { name: '快速', role: 'normal', minScore: 0, maxScore: null, dsh: [], cli: [] },
+      deep: { name: '深度', role: 'normal', minScore: 2, maxScore: 4, dsh: [], cli: [] },
+    },
+  }
+
+  // Profile YAML / legacy state.json are normalized without asking the user.
+  const base = buildBaseConfig({})
+  for (const repaired of [buildBaseConfig(payload), sanitizeConfigInput(payload, base)]) {
+    assert.equal(repaired.tiers.quick.maxScore, 2)
+    assert.equal(repaired.tiers.deep.minScore, 2)
+    assert.equal(repaired.tiers.deep.maxScore, 4)
+    assert.deepEqual(validateTierEntries(repaired.tiers), [])
+  }
+
+  // A pasted import still fails the save/import gate with a clear message
+  // instead of silently rewriting the user's ranges.
+  const imported = RouterConfig['~standard'].validate(payload)
+  assert.ok(imported.issues?.some(issue => issue.message.includes('重叠')))
+})
+
+test('review intent selects a review tier deterministically regardless of key order', () => {
+  const reviewA = { name: '审查甲', role: 'review', dsh: [], cli: [] }
+  const reviewB = { name: '审查乙', role: 'review', dsh: [], cli: [] }
+  const normal = { name: '快速', role: 'normal', minScore: 0, maxScore: null, dsh: [], cli: [] }
+  const task = 'Review the diff for security issues'
+
+  const secondFirst = buildBaseConfig({
+    configVersion: CONFIG_VERSION,
+    tierLayout: 'custom',
+    tiers: { T1: { ...normal }, R2: { ...reviewB }, R1: { ...reviewA } },
+  })
+  const firstFirst = buildBaseConfig({
+    configVersion: CONFIG_VERSION,
+    tierLayout: 'custom',
+    tiers: { T1: { ...normal }, R1: { ...reviewA }, R2: { ...reviewB } },
+  })
+
+  assert.equal(classifyTask({ task, tiers: secondFirst.tiers }).tier, 'R1')
+  assert.equal(classifyTask({ task, tiers: firstFirst.tiers }).tier, 'R1')
+})
+
+test('v1 migration is stable across repeated startup migrations', () => {
+  const v1 = {
+    configVersion: 1,
+    preferBackend: 'cli',
+    tiers: {
+      T1: { label: '旧轻量', dsh: [{ provider: 'fixture', model: 'fast' }], cli: [] },
+    },
+  }
+  const first = buildBaseConfig(v1)
+  const second = buildBaseConfig(v1)
+  const again = buildBaseConfig(migrateConfig(v1))
+
+  assert.equal(first.configVersion, CONFIG_VERSION)
+  assert.equal(first.preferBackend, 'cli')
+  assert.equal(first.tiers.T1.name, '旧轻量')
+  assert.deepEqual(first.tiers.T1.dsh, [{ provider: 'fixture', model: 'fast' }])
+  assert.equal(first.tiers.T4.role, 'review')
+  assert.deepEqual(second, first)
+  assert.deepEqual(again.tiers, first.tiers)
+})
+
