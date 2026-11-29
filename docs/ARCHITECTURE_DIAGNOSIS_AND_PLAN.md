@@ -291,9 +291,12 @@
 - 已完成：
   - 2.2 `tiers.T1-T4` 在 Schema 与 `validateRouterConfig()` 中物化默认值；用户覆盖仍按层合并（空数组可显式清空）。
   - 2.3 `apply()` 在 `ctx.settings` 可用时调用 `configure({ auto: false })`，明确本插件自带设置页。
+  - 2.4 新增 `lib/job-runner.js`：优先 `ctx.jobs.start({ kind: 'router-cli', owner, toolCall, run })`，以 `useNativeJobs` 开关与 `CliTaskQueue` fallback 共存；取消走 `ctx.jobs.kill`，`agent/disposed` 清理仍按 owner 生效。
+  - 2.5 四个工具的 `parameters` 提取为常量并在 `execute` 入口统一校验，非法参数抛 `ToolArgumentError`（`code: 'invalid_arguments'`、`issues[]`）；`output.schema` 增加稳定必填字段。
+  - 2.6 新增 `lib/rpc-contract.js` 单源端点表：Host `TYPERT`、RPC 挂载与 Client 描述符共同消费；`build-client.mjs` 内联该表，`verify-manifest.mjs` 改为校验三方一致。
   - 2.7 后台完成通知使用 `source: { kind: 'tool', callId }` 标注真实来源，缺失 callId 时回退 `kind: 'user'`。
   - 0.7 走查中发现的保存失败已由 `saveRouterConfig()` 剔除 `undefined` 键修复，并加单测护栏。
-- 待完成：2.1（暂按「先兼容」保留垫片）、2.4（`ctx.jobs` 迁移）、2.5（工具参数/输出契约收紧）、2.6（Typert 契约单源生成）。
+- 待完成：2.1（暂按「先兼容」保留垫片）。
 
 ### 阶段 3（P2）：产品化、发布与可观测性
 

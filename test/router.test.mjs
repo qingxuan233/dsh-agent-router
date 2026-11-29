@@ -27,6 +27,7 @@ import {
   resolveWindowsCmdShim,
 } from '../lib/cli-runners.js'
 import { RouterStore, rankCandidatesWithMetrics, routeKey } from '../lib/ledger.js'
+import { RouterJobRunner } from '../lib/job-runner.js'
 import { CliTaskQueue } from '../lib/task-queue.js'
 
 test('classifyTask assigns T1-T4 accurately from task text and respects explicit overrides', () => {
@@ -632,6 +633,19 @@ test('toLosslessJson strips undefined/NaN/-0 and router_plan returns strictly lo
     walkCheck(plan)
     // Dynamic catalog auto-synthesis should pick claude-haiku-4-5 for T1 on a non-open-design provider!
     assert.equal(plan.candidates[0].key, 'dsh:anthropic/claude-haiku-4-5')
+
+    await assert.rejects(
+      registered.get('router_plan').execute({}, { agent: fakeAgent, signal: new AbortController().signal }),
+      (err) => err.code === 'invalid_arguments' && err.issues.some(issue => issue.path === 'task'),
+    )
+    await assert.rejects(
+      registered.get('router_plan').execute({ task: 'x', tier: 'T9' }, { agent: fakeAgent, signal: new AbortController().signal }),
+      (err) => err.code === 'invalid_arguments' && err.issues.some(issue => issue.path === 'tier'),
+    )
+    await assert.rejects(
+      registered.get('router_status').execute({ action: 'nope' }, {}),
+      (err) => err.code === 'invalid_arguments' && err.issues.some(issue => issue.path === 'action'),
+    )
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -955,6 +969,93 @@ test('CliTaskQueue enforces bounded concurrency, cancellation, and parent dispos
   assert.ok(events.includes('rt-q2:cancelled'))
   assert.ok(events.includes('rt-q1:completed'))
   queue.dispose()
+})
+
+test('RouterJobRunner prefers ctx.jobs, supports cancellation, and falls back to the bounded queue', async () => {
+  const specs = []
+  const registry = new Map()
+  const killed = []
+  const jobs = {
+    start(spec) {
+      const id = `job-${specs.length}`
+      specs.push({ id, ...spec })
+      const record = { appended: [], progress: [] }
+      record.hooks = spec.run({
+        id,
+        append: (text) => record.appended.push(text),
+        updateProgress: (note) => record.progress.push(note),
+      })
+      registry.set(id, record)
+      return id
+    },
+    kill(id, owner, reason) {
+      killed.push({ id, owner, reason })
+      registry.get(id)?.hooks.cancel(reason)
+    },
+  }
+
+  const runner = new RouterJobRunner({ ctx: { get: (name) => (name === 'jobs' ? jobs : undefined) }, maxConcurrent: 1 })
+
+  const completed = await new Promise((resolve) => {
+    const snap = runner.enqueue({
+      runId: 'rt-native-1',
+      parentSessionId: 'sess-1',
+      description: 'Native job',
+      tier: 'T2',
+      backend: 'codex',
+      toolCall: { callId: 'call-1', rootCallId: 'call-1' },
+      execute: async ({ updateProgress }) => {
+        updateProgress('halfway')
+        return { ok: true, output: 'native output' }
+      },
+      onDone: (job) => resolve(job),
+    })
+    assert.equal(snap.jobId, 'job-0')
+    assert.equal(snap.status, 'running')
+  })
+  assert.equal(completed.status, 'completed')
+  assert.equal(specs[0].kind, 'router-cli')
+  assert.equal(specs[0].owner, 'sess-1')
+  assert.deepEqual(specs[0].toolCall, { callId: 'call-1', rootCallId: 'call-1' })
+  assert.ok(registry.get('job-0').appended.includes('native output'))
+  assert.ok(registry.get('job-0').progress.includes('halfway'))
+
+  const cancelled = await new Promise((resolve) => {
+    runner.enqueue({
+      runId: 'rt-native-2',
+      parentSessionId: 'sess-1',
+      description: 'Native cancel',
+      tier: 'T2',
+      backend: 'claude',
+      execute: ({ signal }) => new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+      }),
+      onDone: (job) => resolve(job),
+    })
+    const result = runner.cancel('rt-native-2', 'user cancel')
+    assert.equal(result.cancelled, true)
+  })
+  assert.equal(cancelled.status, 'cancelled')
+  assert.equal(killed[0].id, 'job-1')
+  assert.equal(killed[0].reason, 'user cancel')
+
+  const fallbackRunner = new RouterJobRunner({ ctx: { get: () => undefined }, maxConcurrent: 1 })
+  const fallback = await new Promise((resolve) => {
+    fallbackRunner.enqueue({
+      runId: 'rt-fallback-1',
+      parentSessionId: 'sess-2',
+      description: 'Fallback job',
+      tier: 'T1',
+      backend: 'codex',
+      execute: async () => ({ ok: true }),
+      onDone: (job) => resolve(job),
+    })
+  })
+  assert.equal(fallback.status, 'completed')
+  assert.equal(fallback.jobId, undefined)
+
+  runner.dispose()
+  fallbackRunner.dispose()
 })
 
 test('classifier distinguishes local vs architectural refactors and EWMA re-ranks candidates', () => {

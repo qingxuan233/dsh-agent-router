@@ -10,6 +10,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { Config as HostConfig } from '../index.js'
+import { RPC_ENDPOINTS } from '../lib/rpc-contract.js'
 import { TYPERT } from '../lib/typert.host.js'
 import { renderClient } from './build-client.mjs'
 
@@ -64,7 +65,7 @@ assert.ok(!validRes.issues && validRes.value, 'HostConfig must accept empty conf
 const invalidRes = HostConfig['~standard'].validate({ cooldownMs: 5 })
 assert.ok(Array.isArray(invalidRes.issues) && invalidRes.issues.length > 0, 'HostConfig must reject invalid cooldownMs')
 
-// 6. Validate Typert host manifest matches client.js RPC endpoints
+// 6. Validate Typert host and client both derive from the shared RPC contract
 const clientJs = readFileSync(join(root, 'client.js'), 'utf8')
 assert.equal(
   clientJs.replace(/\r\n/g, '\n'),
@@ -72,10 +73,15 @@ assert.equal(
   'client.js is out of date; run `npm run build:client`',
 )
 const hostMethods = TYPERT.invocations.map(i => i.method).sort()
-const clientMountMatch = clientJs.match(/descriptorsFor\(PACKAGE,\s*\[([^\]]+)\]/)
-assert.ok(clientMountMatch, 'client.js must pass endpoint list to descriptorsFor')
-const clientMethods = [...clientMountMatch[1].matchAll(/'([^']+)'/g)].map(m => m[1]).sort()
-assert.deepEqual(clientMethods, hostMethods, 'client.js RPC endpoints must match TYPERT.invocations')
+assert.deepEqual(hostMethods, [...RPC_ENDPOINTS].sort(), 'Host TYPERT invocations must match lib/rpc-contract.js')
+const inlinedContract = clientJs.match(/const RPC_ENDPOINTS = Object\.freeze\(\[([^\]]+)\]/)
+assert.ok(inlinedContract, 'client.js must inline lib/rpc-contract.js')
+const inlinedMethods = [...inlinedContract[1].matchAll(/'([^']+)'/g)].map(m => m[1]).sort()
+assert.deepEqual(inlinedMethods, hostMethods, 'client.js RPC endpoints must match lib/rpc-contract.js')
+assert.ok(
+  /descriptorsFor\(PACKAGE,\s*RPC_ENDPOINTS\)/.test(clientJs),
+  'client.js must derive descriptors from RPC_ENDPOINTS',
+)
 
 // 7. Syntax check all JS/MJS sources
 const libFiles = readdirSync(join(root, 'lib'), { recursive: true })

@@ -24,7 +24,7 @@
           if (mounting === null) {
             mounting = remote.$mount({
               package: PACKAGE,
-              descriptors: descriptorsFor(PACKAGE, ['getState', 'saveConfig', 'resetConfig', 'clearCooldowns', 'testPlan', 'cancelRun', 'importLegacyConfig']),
+              descriptors: descriptorsFor(PACKAGE, RPC_ENDPOINTS),
             }).then((dispose) => {
               if (disposed) {
                 if (typeof dispose === 'function') void dispose()

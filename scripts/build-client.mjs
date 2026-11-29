@@ -25,6 +25,15 @@ function inlineModelScore() {
     .join('\n')
 }
 
+function inlineRpcContract() {
+  const source = read('lib/rpc-contract.js')
+  const stripped = source.replace(/^export\s+/gm, '')
+  return stripped
+    .split(/\r?\n/)
+    .map((line) => (line.trim() ? '    ' + line : line))
+    .join('\n')
+}
+
 function normalize(text) {
   return text.replace(/\r\n/g, '\n').replace(/\s+$/, '') + '\n'
 }
@@ -36,6 +45,7 @@ function normalize(text) {
 export function renderClient() {
   const parts = [
     read('client/src/00-prelude.js'),
+    inlineRpcContract(),
     inlineModelScore(),
     read('client/src/10-apply.js'),
     read('client/src/20-draft.js'),

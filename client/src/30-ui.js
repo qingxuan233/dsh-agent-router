@@ -386,6 +386,16 @@
                 h('label', { className: 'dar-check' },
                   h('input', {
                     type: 'checkbox',
+                    checked: draft.useNativeJobs !== false,
+                    onChange: (e) => {
+                      setNotice(null)
+                      setDraft({ ...draft, useNativeJobs: e.target.checked })
+                    },
+                  }),
+                  t('native_jobs')),
+                h('label', { className: 'dar-check' },
+                  h('input', {
+                    type: 'checkbox',
                     checked: draft.budgetGuard !== false,
                     onChange: (e) => {
                       setNotice(null)

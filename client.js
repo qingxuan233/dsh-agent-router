@@ -96,6 +96,7 @@ window.__ModuleLoader__.load({
       peak_avoidance: 'Avoid DeepSeek-family routes during 2x peak pricing hours',
       adaptive_ranking: 'Adaptive routing via historical EWMA latency & success rates',
       default_background: 'Run external CLI dispatches asynchronously in background queue by default',
+      native_jobs: 'Use the DSH native job registry (ctx.jobs) for background CLI runs when available',
       max_concurrent_cli: 'Max concurrent async CLI jobs',
       config_src_profile: 'Saved in Profile (cordis.patch.yml)',
       config_src_legacy: 'Legacy override (state.json)',
@@ -195,6 +196,7 @@ window.__ModuleLoader__.load({
       peak_avoidance: '联动峰谷计价：DeepSeek 2× 高峰时段优先非 DeepSeek / 本地 CLI',
       adaptive_ranking: '自适应排序：依据历史 EWMA 延迟与成功率动态微调同档优先级',
       default_background: '外部 CLI 任务默认走后台异步队列（不阻塞当前对话）',
+      native_jobs: '后台 CLI 任务优先使用 DSH 原生 Job 运行时（ctx.jobs）',
       max_concurrent_cli: '后台 CLI 最大并发数',
       config_src_profile: '配置已托管至 Profile（cordis.patch.yml）',
       config_src_legacy: '旧版 state.json 覆盖生效中',
@@ -306,6 +308,26 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Single source of truth for the Typert RPC endpoint surface.
+     *
+     * Consumed by the Host descriptor (`lib/typert.host.js`), the RPC mount
+     * (`lib/router/rpc.js`), and the browser client (inlined by
+     * `scripts/build-client.mjs`). Add a method to all three by editing this list.
+     *
+     * @module dsh-agent-router/lib/rpc-contract
+     */
+
+    const RPC_ENDPOINTS = Object.freeze([
+      'getState',
+      'saveConfig',
+      'resetConfig',
+      'clearCooldowns',
+      'testPlan',
+      'cancelRun',
+      'importLegacyConfig',
+    ])
+
+    /**
      * Model suitability scoring shared by the Host router and the Browser auto-match UI.
      * Pure functions only, so the client build can inline this module verbatim.
      * @module dsh-agent-router/lib/model-score
@@ -390,7 +412,7 @@ window.__ModuleLoader__.load({
           if (mounting === null) {
             mounting = remote.$mount({
               package: PACKAGE,
-              descriptors: descriptorsFor(PACKAGE, ['getState', 'saveConfig', 'resetConfig', 'clearCooldowns', 'testPlan', 'cancelRun', 'importLegacyConfig']),
+              descriptors: descriptorsFor(PACKAGE, RPC_ENDPOINTS),
             }).then((dispose) => {
               if (disposed) {
                 if (typeof dispose === 'function') void dispose()
@@ -847,6 +869,16 @@ window.__ModuleLoader__.load({
                     },
                   }),
                   t('default_background')),
+                h('label', { className: 'dar-check' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: draft.useNativeJobs !== false,
+                    onChange: (e) => {
+                      setNotice(null)
+                      setDraft({ ...draft, useNativeJobs: e.target.checked })
+                    },
+                  }),
+                  t('native_jobs')),
                 h('label', { className: 'dar-check' },
                   h('input', {
                     type: 'checkbox',
