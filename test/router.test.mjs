@@ -9,9 +9,12 @@ import { Config as RouterConfig, apply, toLosslessJson } from '../index.js'
 import { buildBaseConfig, sanitizeConfigInput } from '../lib/config-normalize.js'
 import { isPeakWindowNow, readContextPressure, readCostMeterSnapshot } from '../lib/integrations.js'
 import { TYPERT } from '../lib/typert.host.js'
+import { RPC_ENDPOINTS, contractVersion } from '../lib/rpc-contract.js'
+import { classifyError, shouldEscalateAfter } from '../lib/error-classify.js'
 import { classifyTask, mergeTierPolicies, nextEscalationTier, recommendCatalogRoutes } from '../lib/classifier.js'
 import { selectCliCandidates } from '../lib/router/cli-select.js'
 import { buildDoctorReport } from '../lib/router/doctor.js'
+import { applyEcosystemPolicies } from '../lib/router/policy.js'
 import { isLocalProviderId, listLocalProviderIds, resolveLocalModelRoutes } from '../lib/router/local-models.js'
 import { buildLegacyDoctorReport } from '../lib/diagnose-fallback.js'
 import {
@@ -30,7 +33,9 @@ import {
 } from '../lib/worktree.js'
 import {
   buildCliInvocation,
+  cliBinaryName,
   discoverCliModels,
+  parseAntigravityOutput,
   parseClaudeOutput,
   parseCodexOutput,
   parseGeminiOutput,
@@ -122,6 +127,26 @@ test('CLI output parsers extract text, sessionId, cost, and errors', () => {
   assert.equal(opencode.ok, true)
   assert.equal(opencode.sessionId, 'oc-777')
   assert.equal(opencode.text, 'Hello OpenCode')
+
+  const antigravity = parseAntigravityOutput(JSON.stringify({
+    conversation_id: 'ag-555',
+    status: 'SUCCESS',
+    response: 'Antigravity done.',
+    duration_seconds: 3.2,
+    usage: { input_tokens: 10, output_tokens: 5 },
+  }))
+  assert.equal(antigravity.ok, true)
+  assert.equal(antigravity.sessionId, 'ag-555')
+  assert.equal(antigravity.text, 'Antigravity done.')
+  assert.equal(antigravity.usage.output_tokens, 5)
+
+  const antigravityError = parseAntigravityOutput(JSON.stringify({
+    conversation_id: 'ag-556',
+    status: 'CANCELLED',
+    error: 'cancelled by user',
+  }))
+  assert.equal(antigravityError.ok, false)
+  assert.equal(antigravityError.error, 'cancelled by user')
 })
 
 test('RouterStore manages cooldowns with backoff and persists run ledger', () => {
@@ -327,7 +352,7 @@ test('Typert RPC live config updates take effect immediately without restart and
 
     apply(fakeCtx, { ledgerFile: join(dir, 'state.json'), preferBackend: 'dsh' })
 
-    assert.equal(TYPERT.invocations.length, 8)
+    assert.equal(TYPERT.invocations.length, 9)
     assert.equal(typertRegistered.length, 1)
     const rpc = provided.get('dsh-agent-router')
     assert.ok(rpc && rpc.typertRemote.namespace === 'dsh-agent-router')
@@ -484,13 +509,35 @@ test('buildCliInvocation passes explicit model, provider, and effort flags per C
   assert.ok(opencode.rawArgs.includes('antigravity-manager/gemini-4-hydrogen-high'))
   assert.ok(opencode.rawArgs.includes('--variant'))
   assert.ok(opencode.rawArgs.includes('high'))
+
+  const antigravity = buildCliInvocation({
+    backend: 'antigravity',
+    prompt: 'Review the diff',
+    cwd: '/tmp/repo',
+    model: 'gemini-4-hydrogen-high',
+    effort: 'high',
+    permissionMode: 'read-only',
+    resumeSessionId: 'ag-555',
+  })
+  assert.ok(antigravity.rawArgs.includes('-p'))
+  assert.ok(antigravity.rawArgs.includes('--output-format'))
+  assert.ok(antigravity.rawArgs.includes('json'))
+  assert.ok(antigravity.rawArgs.includes('--mode'))
+  assert.ok(antigravity.rawArgs.includes('plan'))
+  assert.ok(antigravity.rawArgs.includes('--model'))
+  assert.ok(antigravity.rawArgs.includes('--effort'))
+  assert.ok(antigravity.rawArgs.includes('--conversation'))
+  assert.equal(cliBinaryName('antigravity'), 'agy')
+  assert.equal(cliBinaryName('claude'), 'claude')
 })
 
 test('discoverCliModels reads local CLI defaults and model lists safely', () => {
   const discovered = discoverCliModels()
   assert.ok('claude' in discovered && 'codex' in discovered && 'gemini' in discovered && 'opencode' in discovered)
+  assert.ok('antigravity' in discovered)
   assert.ok(Array.isArray(discovered.codex.models))
   assert.ok(Array.isArray(discovered.opencode.models))
+  assert.ok(Array.isArray(discovered.antigravity.models))
 })
 
 test('dsh-cost-meter & dsh-context integrations drive peak/budget routing and context offloading hints', async () => {
@@ -751,6 +798,17 @@ test('discoverCliModels parses opencode.jsonc with comments & trailing commas, a
       },
     }`, 'utf8')
 
+    const agDir = join(fakeHome, '.gemini', 'antigravity-cli')
+    mkdirSync(agDir, { recursive: true })
+    writeFileSync(join(agDir, 'settings.json'), JSON.stringify({
+      model: 'gemini-4-hydrogen-high',
+      customModelsConfig: {
+        customModels: {
+          'gemini-4-argon': { modelId: 'gemini-4-argon', label: 'Gemini 4 Argon' },
+        },
+      },
+    }), 'utf8')
+
     const prevOc = process.env.OPENCODE_CONFIG
     delete process.env.OPENCODE_CONFIG
     const prevXdg = process.env.XDG_CONFIG_HOME
@@ -759,6 +817,8 @@ test('discoverCliModels parses opencode.jsonc with comments & trailing commas, a
       const discovered = discoverCliModels(fakeHome)
       assert.equal(discovered.opencode.defaultModel, 'custom/my-coder')
       assert.ok(discovered.opencode.models.includes('custom/my-fast'))
+      assert.equal(discovered.antigravity.defaultModel, 'gemini-4-hydrogen-high')
+      assert.ok(discovered.antigravity.models.includes('gemini-4-argon'))
     } finally {
       if (prevOc !== undefined) process.env.OPENCODE_CONFIG = prevOc
       if (prevXdg !== undefined) process.env.XDG_CONFIG_HOME = prevXdg
@@ -850,6 +910,11 @@ test('Config Standard Schema, volatile updates, and configEditor persistence wor
     assert.ok(tierDefaults.T1.dsh.length > 0 && tierDefaults.T1.cli.length > 0)
     const overridden = RouterConfig['~standard'].validate({ tiers: { T2: { dsh: [] } } }).value.tiers.get()
     assert.deepEqual(overridden.T2.dsh, [])
+    const withAntigravity = RouterConfig['~standard'].validate({
+      tiers: { T1: { cli: [{ backend: 'antigravity', model: 'gemini-4-hydrogen-high' }] } },
+    })
+    assert.ok(!withAntigravity.issues)
+    assert.equal(withAntigravity.value.tiers.get().T1.cli[0].backend, 'antigravity')
     assert.ok(overridden.T2.cli.length > 0)
     assert.equal(overridden.T3.escalateTo, null)
 
@@ -1161,12 +1226,13 @@ test('local model helpers keep auto-detection opt-in and enumerate only local pr
   assert.deepEqual(explicit.map(route => route.provider), ['openai'])
 })
 
-test('adaptive CLI selection supplements installed CLIs and re-ranks by history', () => {
+test('adaptive CLI selection appends installed CLIs while preserving explicit top-down order', () => {
   const localClis = {
     claude: { installed: true, path: '/bin/claude' },
     codex: { installed: true, path: '/bin/codex' },
     gemini: { installed: false, path: null },
     opencode: { installed: true, path: '/bin/opencode' },
+    antigravity: { installed: true, path: '/bin/agy' },
   }
   const entries = [{ backend: 'claude', model: 'sonnet' }]
 
@@ -1176,7 +1242,8 @@ test('adaptive CLI selection supplements installed CLIs and re-ranks by history'
   assert.equal(staticPick.notes.length, 0)
 
   const adaptive = selectCliCandidates({ entries, localClis, tier: 'T2', cliSelection: 'adaptive' })
-  assert.deepEqual(adaptive.candidates.map(c => c.backend).sort(), ['claude', 'codex', 'opencode'])
+  assert.equal(adaptive.candidates[0].backend, 'claude')
+  assert.deepEqual(adaptive.candidates.map(c => c.backend).sort(), ['antigravity', 'claude', 'codex', 'opencode'])
   assert.ok(adaptive.notes.some(note => note.includes('auto-added')))
 
   const ranked = selectCliCandidates({
@@ -1188,7 +1255,27 @@ test('adaptive CLI selection supplements installed CLIs and re-ranks by history'
       'cli:claude:sonnet': { recentOutcomes: [false, false, false, false], ewmaLatencyMs: 90_000 },
     },
   })
-  assert.notEqual(ranked.candidates[0].backend, 'claude')
+  assert.equal(ranked.candidates[0].backend, 'claude', 'explicit CLI order must stay authoritative')
+})
+
+test('adaptive ecosystem ranking keeps explicit CLI order while re-ranking DSH candidates', () => {
+  const candidates = [
+    { kind: 'cli', backend: 'claude', model: 'sonnet', key: 'cli:claude:sonnet' },
+    { kind: 'dsh', provider: 'open-design', model: 'slow', key: 'dsh:open-design/slow' },
+    { kind: 'cli', backend: 'codex', key: 'cli:codex:' },
+    { kind: 'dsh', provider: 'open-design', model: 'fast', key: 'dsh:open-design/fast' },
+  ]
+  const { candidates: ordered } = applyEcosystemPolicies(candidates, {
+    tier: 'T2',
+    cfg: { adaptiveRanking: true },
+    routeMetrics: {
+      'cli:claude:sonnet': { recentOutcomes: [false, false, false, false], ewmaLatencyMs: 90_000 },
+      'dsh:open-design/slow': { recentOutcomes: [false, false, false, false], ewmaLatencyMs: 90_000 },
+      'dsh:open-design/fast': { recentOutcomes: [true, true, true, true], ewmaLatencyMs: 2_000 },
+    },
+  })
+  assert.deepEqual(ordered.filter(c => c.kind === 'cli').map(c => c.backend), ['claude', 'codex'])
+  assert.equal(ordered.find(c => c.kind === 'dsh').model, 'fast')
 })
 
 test('DSH route editing helpers normalize, dedupe, and reorder chains', () => {
@@ -1243,6 +1330,88 @@ test('legacy getState fallback explains a stale Host instead of surfacing HTTP 4
   assert.equal(report.checks.find(chk => chk.id === 'dsh-catalog').status, 'ok')
   assert.equal(report.checks.find(chk => chk.id === 'local-clis').status, 'ok')
   assert.ok(report.summary.warn >= 1)
+})
+
+test('contractVersion is stable and tracks the endpoint surface', () => {
+  const version = contractVersion()
+  assert.match(version, /^rpc-[0-9a-f]{8}$/)
+  assert.equal(contractVersion(), version)
+  const withExtra = contractVersion([...RPC_ENDPOINTS, 'futureEndpoint'])
+  assert.notEqual(withExtra, version)
+  assert.ok(RPC_ENDPOINTS.includes('getRunStatus'))
+})
+
+test('classifyError maps provider/CLI failures into actionable categories', () => {
+  const cases = [
+    ['401 Unauthorized: invalid api key', 'auth'],
+    ['429 rate limit exceeded', 'rate_limit'],
+    ['CLI "codex" timed out after 300000ms', 'timeout'],
+    ['socket hang up (ECONNRESET)', 'network'],
+    ['prompt is too long for the context window', 'context_overflow'],
+    ['model deepseek-x not found', 'model_unavailable'],
+    ['aborted by caller', 'cancelled'],
+    ['invalid argument: --nope', 'invalid_request'],
+    ['something odd happened', 'unknown'],
+  ]
+  for (const [message, category] of cases) {
+    assert.equal(classifyError(message).category, category, message)
+  }
+  assert.equal(classifyError('401 Unauthorized').cooldown, false)
+  assert.equal(classifyError('401 Unauthorized').escalate, false)
+  assert.equal(classifyError('429 rate limit').cooldown, true)
+  assert.equal(classifyError('429 rate limit').escalate, true)
+  assert.equal(shouldEscalateAfter([{ category: 'auth', escalate: false }]), false)
+  assert.equal(shouldEscalateAfter([{ category: 'auth', escalate: false }, { category: 'network', escalate: true }]), true)
+  assert.equal(shouldEscalateAfter([]), true)
+})
+
+test('getState reports the RPC contract and getRunStatus mirrors ledger/job state', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-router-contract-'))
+  try {
+    const provided = new Map()
+    const registered = new Map()
+    const fakeCtx = {
+      logger: { info() {}, warn() {} },
+      get: (name) => name === 'llm' ? {
+        listProviders: () => [{ id: 'open-design' }],
+        listModels: async () => [{ id: 'deepseek-chat' }],
+      } : undefined,
+      provide(key, val) { provided.set(key, val) },
+      tools: { register(def) { registered.set(def.name, def) }, get(n) { return registered.get(n) } },
+      systemPrompt: { section() {} },
+      agents: { get: () => undefined },
+      subagents: {},
+    }
+    const ledgerFile = join(dir, 'state.json')
+    const seeded = new RouterStore({ filePath: ledgerFile })
+    seeded.upsertRun({
+      runId: 'rt-status-1',
+      tier: 'T2',
+      backend: 'codex',
+      routeKey: 'cli:codex',
+      sessionId: 'thread-1',
+      status: 'running',
+      startedAt: Date.now() - 2000,
+    })
+
+    apply(fakeCtx, { ledgerFile, preferBackend: 'dsh' })
+    const rpc = provided.get('dsh-agent-router')
+    const state = await rpc.getState()
+    assert.equal(state.contract.version, contractVersion())
+    assert.deepEqual(state.contract.endpoints, [...RPC_ENDPOINTS])
+    assert.equal(state.recentRuns[0].runId, 'rt-status-1')
+
+    const runStatus = await rpc.getRunStatus({ runId: 'rt-status-1' })
+    assert.equal(runStatus.runId, 'rt-status-1')
+    assert.equal(runStatus.sessionId, 'thread-1')
+    assert.equal(typeof runStatus.elapsedMs, 'number')
+
+    const statusRes = await registered.get('router_status').execute({ action: 'run_status', run_id: 'rt-status-1' })
+    assert.equal(statusRes.runId, 'rt-status-1')
+    assert.equal(statusRes.sessionId, 'thread-1')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('buildDoctorReport surfaces catalog, subagent, CLI, local-model, and queue diagnostics', async () => {  const ctx = {

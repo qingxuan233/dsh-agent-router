@@ -1,7 +1,7 @@
 {
   "name": "dsh-agent-router",
-  "version": "1.3.0",
-  "description": "Multi-agent orchestration and difficulty-based model router for DeepSeek Harness: route tasks by tier (T1-T4) across native DSH subagents and local CLIs (Claude Code, Codex, Gemini, OpenCode) with adaptive CLI selection, optional local models, health cooldowns, auto-escalation, async CLI queue, session resume, and Git worktree diff/merge isolation.",
+  "version": "1.4.0",
+  "description": "Multi-agent orchestration and difficulty-based model router for DeepSeek Harness: route tasks by tier (T1-T4) across native DSH subagents and local CLIs (Claude Code, Codex, Gemini, OpenCode, Antigravity) with adaptive CLI selection, opt-in local models, health cooldowns, classified failover, live run status, auto-escalation, async CLI queue, session resume, and Git worktree diff/merge isolation.",
   "license": "MIT",
   "author": "liwenzhi <695598532@qq.com>",
   "icon": "./icon.svg",
@@ -50,12 +50,15 @@
     "claude-code",
     "codex",
     "gemini",
-    "opencode"
+    "opencode",
+    "antigravity"
   ],
   "scripts": {
     "build:client": "node scripts/build-client.mjs",
-    "test": "node --test --test-isolation=none test/router.test.mjs",
+    "test": "node --test --test-isolation=none test/router.test.mjs test/cli-fixtures.test.mjs test/e2e.test.mjs",
     "test:cli-smoke": "node --test --test-isolation=none test/cli-integration.mjs",
+    "test:cli-fixtures": "node --test --test-isolation=none test/cli-fixtures.test.mjs",
+    "test:e2e": "node --test --test-isolation=none test/e2e.test.mjs",
     "smoke:dsh": "node scripts/smoke-dsh.mjs",
     "market:index": "node scripts/generate-market-index.mjs",
     "verify": "node scripts/verify-manifest.mjs",

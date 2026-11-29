@@ -1,0 +1,66 @@
+{
+  "claude": {
+    "ok": {
+      "type": "result",
+      "subtype": "success",
+      "is_error": false,
+      "result": "Fixture claude completed.",
+      "session_id": "fixture-claude-session",
+      "total_cost_usd": 0.0123,
+      "usage": { "input_tokens": 20, "output_tokens": 10 },
+      "modelUsage": { "claude-haiku-fixture": { "inputTokens": 20 } }
+    },
+    "error": {
+      "type": "result",
+      "subtype": "error_during_execution",
+      "is_error": true,
+      "result": "401 Unauthorized: invalid api key",
+      "session_id": "fixture-claude-session"
+    }
+  },
+  "codex": {
+    "ok": [
+      { "type": "thread.started", "thread_id": "fixture-codex-thread" },
+      { "type": "item.completed", "item": { "type": "agent_message", "text": "Fixture codex completed." } },
+      { "type": "turn.completed", "usage": { "input_tokens": 12, "output_tokens": 8 } }
+    ],
+    "error": [
+      { "type": "thread.started", "thread_id": "fixture-codex-thread" },
+      { "type": "turn.failed", "message": "429 rate limit exceeded" }
+    ]
+  },
+  "gemini": {
+    "ok": {
+      "session_id": "fixture-gemini-session",
+      "response": "Fixture gemini completed.",
+      "stats": { "models": { "gemini-fixture": { "tokens": 30 } } }
+    },
+    "error": {
+      "session_id": "fixture-gemini-session",
+      "error": { "message": "prompt is too long for the context window" }
+    }
+  },
+  "antigravity": {
+    "ok": {
+      "conversation_id": "fixture-agy-session",
+      "status": "SUCCESS",
+      "response": "Fixture antigravity completed.",
+      "usage": { "input_tokens": 10, "output_tokens": 5 }
+    },
+    "error": {
+      "conversation_id": "fixture-agy-session",
+      "status": "CANCELLED",
+      "error": "cancelled by user"
+    }
+  },
+  "opencode": {
+    "ok": [
+      { "type": "step_start", "sessionID": "fixture-opencode-session" },
+      { "type": "text", "sessionID": "fixture-opencode-session", "part": { "text": "Fixture opencode completed." } }
+    ],
+    "error": [
+      { "type": "step_start", "sessionID": "fixture-opencode-session" },
+      { "type": "error", "error": { "message": "model fixture-model not found" } }
+    ]
+  }
+}

@@ -99,6 +99,8 @@ for (const file of [
   'scripts/verify-release.mjs',
   'test/router.test.mjs',
   'test/cli-integration.mjs',
+  'test/cli-fixtures.test.mjs',
+  'test/e2e.test.mjs',
 ]) {
   execFileSync(process.execPath, ['--check', join(root, file)], { stdio: 'inherit' })
 }

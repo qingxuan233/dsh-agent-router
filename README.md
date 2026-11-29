@@ -13,7 +13,7 @@
 
 </div>
 
-`dsh-agent-router` 是一个零运行时依赖的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 插件：先判断任务难度（T1–T4），再把任务路由到 **DSH 原生子智能体**或本机 **Claude Code / Codex / Gemini / OpenCode** CLI；带健康冷却、失败升阶、会话续接、Git Worktree 隔离，并在插件详情页可视化配置、保存即生效。
+`dsh-agent-router` 是一个零运行时依赖的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 插件：先判断任务难度（T1–T4），再把任务路由到 **DSH 原生子智能体**或本机 **Claude Code / Codex / Gemini / OpenCode / Antigravity** CLI；带健康冷却、失败升阶、会话续接、Git Worktree 隔离，并在插件详情页可视化配置、保存即生效。
 
 > 一句话：**轻任务别用重模型，重任务别用小模型；本机 CLI 与 DSH 模型统一排队。**
 
@@ -33,8 +33,8 @@
 | 能力 | 说明 |
 |---|---|
 | **T1–T4 难度路由** | 轻量检索 / 标准编码 / 困难架构 / 异构审查四档，按任务文本自动定级，也支持显式指定。 |
-| **双执行端统一调度** | DSH 原生模型与 `claude` / `codex` / `gemini` / `opencode` CLI 共用一条候选链，按优先级与健康度依次尝试。 |
-| **CLI 自适应选择** | `cliSelection: adaptive` 时自动补充本机已安装的 CLI，并用历史 EWMA 延迟/成功率微调顺序；`static` 则严格按配置链。 |
+| **双执行端统一调度** | DSH 原生模型与 `claude` / `codex` / `gemini` / `opencode` / `antigravity`（`agy`）CLI 共用一条候选链，按优先级与健康度依次尝试。 |
+| **CLI 自适应选择** | `cliSelection: adaptive` 时自动补充本机已安装的 CLI，仅对自动追加的候选做 EWMA 微调；显式配置链始终自上而下依次尝试。 |
 | **可选本地模型** | `allowLocalModels: true` 后，才把 DSH 中已注册的本地/自托管 Provider（Ollama、LM Studio、vLLM 等）纳入候选；默认完全关闭。 |
 | **健康冷却 + 失败升阶** | 失败进入指数退避冷却并顺延下一候选；同档全失败且开启 `autoEscalate` 时自动 T1→T2→T3 升阶。 |
 | **后台异步队列** | `background: true` 走有界并发队列（优先 DSH 原生 `ctx.jobs`），完成后唤醒主对话，支持取消与查看进度。 |
@@ -86,7 +86,7 @@ dsh plugin --profile desktop add link:/path/to/dsh-agent-router
 | `budgetGuard` | `true` | 联动 `dsh-cost-meter`，预算接近上限时优先低价/本地路由。 |
 | `peakAvoidance` | `false` | DeepSeek 2× 峰时优先非 DeepSeek / 本地 CLI。 |
 | `adaptiveRanking` | `true` | 用历史 EWMA 延迟与成功率微调候选顺序。 |
-| `cliSelection` | `static` | `static` 严格按配置链；`adaptive` 自动补充已安装 CLI 并按历史排序。 |
+| `cliSelection` | `static` | `static` 严格按配置链；`adaptive` 自动补充已安装 CLI，仅对自动追加项按历史排序。 |
 | `allowLocalModels` | `false` | 是否把本地/自托管 DSH 模型纳入候选。 |
 | `localProviders` | `[]` | 明确视为本地模型的 Provider ID；留空则按 ID/名称/baseURL 自动识别。 |
 | `defaultBackground` | `false` | 外部 CLI 是否默认后台异步执行。 |
@@ -141,7 +141,7 @@ dsh plugin --profile desktop add link:/path/to/dsh-agent-router
 | 档位 | 典型任务 | 默认策略 |
 |---|---|---|
 | **T1 轻量** | 搜索、文件扫描、日志摘要、格式转换、简单问答 | 低成本 Flash / eco 模型优先，其次快速 CLI。 |
-| **T2 标准** | 明确模块开发、常规 Bug、单测、脚本 | 编码特化模型或 `codex` / `opencode`。 |
+| **T2 标准** | 明确模块开发、常规 Bug、单测、脚本 | 编码特化模型或 `codex` / `opencode` / `antigravity`。 |
 | **T3 困难** | 跨模块重构、复杂算法、深水区排错 | 旗舰推理模型或 `claude opus`，DSH 与 CLI 均衡。 |
 | **T4 审查** | 代码审查、安全审计、交叉验收 | 默认异构模型家族的只读/计划模式 CLI，避免自审自。 |
 
@@ -154,8 +154,9 @@ dsh plugin --profile desktop add link:/path/to/dsh-agent-router
 - **static（默认）**：完全遵循每档 `cli[]` 的顺序，只过滤未安装的 CLI，行为最可预期。
 - **adaptive**：在配置链基础上：
   1. 自动追加本机已安装但未写入配置的 CLI（按档位启发式排序）；
-  2. 用 `router_continue` / `router_dispatch` 累积的 EWMA 延迟与近期成功率重排；
-  3. 不改变你显式配置的 `model` / `effort`。
+  2. 仅对自动追加的候选使用 EWMA 延迟与近期成功率微调；
+  3. 你显式配置的 CLI 始终按列表自上而下依次尝试，不改变显式 `model` / `effort`。
+- Antigravity CLI 的可执行文件是 `agy`，插件会自动映射；首次使用前需先完成一次交互式登录。
 - 所有 CLI 都必须自行安装并完成登录；插件只探测 `PATH` 与本地配置文件，不读取 token。
 
 ---

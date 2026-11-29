@@ -12,8 +12,8 @@ window.__ModuleLoader__.load({
     const ROW_ID = 'agent-router'
     const SLOT_KEY = PACKAGE + '#' + ROW_ID
     const TIERS = ['T1', 'T2', 'T3', 'T4']
-    const CLI_BACKENDS = ['claude', 'codex', 'gemini', 'opencode']
-    const PREFER_OPTIONS = ['auto', 'dsh', 'cli', 'claude', 'codex', 'gemini', 'opencode']
+    const CLI_BACKENDS = ['claude', 'codex', 'gemini', 'opencode', 'antigravity']
+    const PREFER_OPTIONS = ['auto', 'dsh', 'cli', 'claude', 'codex', 'gemini', 'opencode', 'antigravity']
 
     function describe(error) {
       return error instanceof Error ? error.message : String(error)
@@ -63,6 +63,7 @@ window.__ModuleLoader__.load({
       load_error: 'Failed to load router state: {error}',
       remote_unavailable: 'Remote RPC service is unavailable in this deployment.',
       endpoint_missing: 'Router RPC endpoint is not mounted yet. Restart DSH if you just installed this plugin.',
+      contract_mismatch: 'The running Host uses an older RPC contract ({host}) than this UI ({ui}). Restart DSH to enable the full API; existing endpoints still work.',
       cli_status_title: 'Local Agent CLIs',
       cli_installed: 'Installed',
       cli_missing: 'Not found',
@@ -151,6 +152,7 @@ window.__ModuleLoader__.load({
       dsh_routes_empty: 'No DSH models configured for this tier.',
       drag_handle: 'Drag to reorder',
       cli_routes_title: 'Local CLI Chain (ordered by priority)',
+      cli_routes_hint: 'Tried top to bottom within this tier; drag the handle to reorder. Missing or cooling-down CLIs are skipped automatically.',
       cli_routes_empty: 'No CLI backends configured for this tier.',
       add_dsh_title: 'Add DSH model route',
       add_cli_title: 'Add local CLI route',
@@ -188,6 +190,7 @@ window.__ModuleLoader__.load({
       load_error: '加载路由状态失败：{error}',
       remote_unavailable: '当前环境未挂载 Remote RPC 服务。',
       endpoint_missing: '路由器 RPC 接口尚未挂载（若刚安装本插件，请重启 DSH 生效）。',
+      contract_mismatch: '运行中的 Host 使用的 RPC 契约（{host}）与当前面板（{ui}）不一致。请重启 DSH 以启用完整接口；现有端点仍可正常保存。',
       cli_status_title: '本机 Agent CLI 探测',
       cli_installed: '已安装',
       cli_missing: '未检测到',
@@ -276,6 +279,7 @@ window.__ModuleLoader__.load({
       dsh_routes_empty: '本档尚未配置 DSH 原生模型。',
       drag_handle: '拖拽排序',
       cli_routes_title: '本机 CLI 优先级列表（自上而下依次尝试）',
+      cli_routes_hint: '同档内自上而下依次尝试；拖拽左侧手柄可调整顺序。未安装或冷却中的 CLI 会自动跳过。',
       cli_routes_empty: '本档尚未配置外部 CLI。',
       add_dsh_title: '添加 DSH 模型路由',
       add_cli_title: '添加本机 CLI 路由',

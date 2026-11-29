@@ -33,8 +33,8 @@
 | Feature | Description |
 |---|---|
 | **T1–T4 difficulty routing** | Light / Standard / Hard / Review tiers, auto-classified from task text with explicit overrides. |
-| **One chain for both executors** | DSH native models and `claude` / `codex` / `gemini` / `opencode` CLIs share one ordered candidate chain. |
-| **Adaptive CLI selection** | `cliSelection: adaptive` adds installed CLIs and re-ranks them by EWMA latency/success; `static` keeps the configured chain exactly. |
+| **One chain for both executors** | DSH native models and `claude` / `codex` / `gemini` / `opencode` / `antigravity` (`agy`) CLIs share one ordered candidate chain. |
+| **Adaptive CLI selection** | `cliSelection: adaptive` adds installed CLIs and re-ranks only the auto-added block by EWMA; your explicit chain is always tried top to bottom. |
 | **Optional local models** | Only with `allowLocalModels: true` are already-registered local/self-hosted DSH providers (Ollama, LM Studio, vLLM, …) considered. Disabled by default. |
 | **Cooldowns + escalation** | Exponential-backoff cooldowns and automatic T1→T2→T3 escalation when a whole tier fails. |
 | **Async background queue** | `background: true` uses a bounded queue (prefers DSH `ctx.jobs`), wakes the parent on completion, and supports cancel/progress. |
@@ -86,7 +86,7 @@ dsh plugin --profile desktop add link:/path/to/dsh-agent-router
 | `budgetGuard` | `true` | Use `dsh-cost-meter` budget data to prefer economical/local routes near the limit. |
 | `peakAvoidance` | `false` | Prefer non-DeepSeek / local CLIs during DeepSeek 2x peak pricing. |
 | `adaptiveRanking` | `true` | Adjust ordering with historical EWMA latency and success rate. |
-| `cliSelection` | `static` | `static` follows the configured CLI chain; `adaptive` also adds installed CLIs and re-ranks by history. |
+| `cliSelection` | `static` | `static` follows the configured CLI chain; `adaptive` also adds installed CLIs and ranks only the auto-added block by history. |
 | `allowLocalModels` | `false` | Include local/self-hosted DSH providers as candidates. |
 | `localProviders` | `[]` | Explicit provider ids treated as local; empty means auto-detect by id/name/baseURL. |
 | `defaultBackground` | `false` | Run external CLI dispatches in the background by default. |
@@ -141,7 +141,7 @@ The provider must already be **registered in DSH `ctx.llm`** and able to list mo
 | Tier | Typical work | Default strategy |
 |---|---|---|
 | **T1 Light** | search, file scan, log summary, format conversion, simple Q&A | Low-cost Flash/eco models first, then fast CLIs. |
-| **T2 Standard** | scoped implementation, normal bugs, unit tests, scripts | Coding-specialized models or `codex` / `opencode`. |
+| **T2 Standard** | scoped implementation, normal bugs, unit tests, scripts | Coding-specialized models or `codex` / `opencode` / `antigravity`. |
 | **T3 Hard** | cross-module refactors, complex algorithms, deep debugging | Frontier reasoning models or `claude opus`, balanced DSH/CLI. |
 | **T4 Review** | code review, security audit, cross-validation | Heterogeneous-family read-only/plan CLIs to avoid self-review. |
 
@@ -154,8 +154,9 @@ Classification uses review/code/research intent, hard-engineering keywords, task
 - **static (default)**: uses exactly each tier's `cli[]` order and only filters out missing CLIs.
 - **adaptive**: on top of the configured chain it:
   1. appends installed CLIs that were not configured (tier-heuristic order);
-  2. re-ranks using EWMA latency and recent success from previous runs;
-  3. never changes an explicit `model` / `effort`.
+  2. re-ranks only the auto-added block using EWMA latency and recent success;
+  3. keeps your explicit CLI order top-to-bottom and never changes an explicit `model` / `effort`.
+- Antigravity CLI ships as `agy`; the plugin maps the backend id automatically. Complete one interactive login before headless use.
 - Every CLI must be installed and logged in by the user; the plugin only probes `PATH` and local config files, and never reads tokens.
 
 ---

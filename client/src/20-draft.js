@@ -23,8 +23,10 @@
 
             const matchedCli = []
             const order = tier === 'T1'
-              ? ['gemini', 'claude', 'opencode', 'codex']
-              : (tier === 'T2' ? ['codex', 'opencode', 'claude', 'gemini'] : ['claude', 'codex', 'gemini', 'opencode'])
+              ? ['gemini', 'antigravity', 'claude', 'opencode', 'codex']
+              : (tier === 'T2'
+                ? ['codex', 'antigravity', 'opencode', 'claude', 'gemini']
+                : ['claude', 'antigravity', 'codex', 'gemini', 'opencode'])
             for (const b of order) {
               if (!clis[b]?.installed) continue
               const avail = Array.isArray(cliModels[b]?.models) ? cliModels[b].models : []

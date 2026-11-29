@@ -42,8 +42,7 @@
           const [doctor, setDoctor] = useState(null)
           const [doctorLoading, setDoctorLoading] = useState(false)
           const [showRuns, setShowRuns] = useState(false)
-          const [dragIndex, setDragIndex] = useState(null)
-          const [dragOverIndex, setDragOverIndex] = useState(null)
+          const [dragState, setDragState] = useState(null)
 
           async function loadState(preserveDraft = false) {
             setLoading(true)
@@ -63,6 +62,21 @@
             void loadState(false)
           }, [])
 
+          const activeJobCount = Array.isArray(state?.activeJobs) ? state.activeJobs.length : 0
+          useEffect(() => {
+            if (!activeJobCount) return undefined
+            let alive = true
+            const timer = setInterval(() => {
+              callRemote('getState', {}).then((data) => {
+                if (alive && data) setState(data)
+              }).catch(() => {})
+            }, 1500)
+            return () => {
+              alive = false
+              clearInterval(timer)
+            }
+          }, [activeJobCount])
+
           const dirty = state && draft && JSON.stringify(state.config) !== JSON.stringify(draft)
 
           function updateTier(tier, updater) {
@@ -74,14 +88,12 @@
             })
           }
 
-          function resetDshDrag() {
-            setDragIndex(null)
-            setDragOverIndex(null)
+          function resetDrag() {
+            setDragState(null)
           }
 
-          function handleDshDragStart(event, index) {
-            setDragIndex(index)
-            setDragOverIndex(index)
+          function handleDragStart(list, event, index) {
+            setDragState({ list, from: index, over: index })
             if (event?.dataTransfer) {
               event.dataTransfer.effectAllowed = 'move'
               try {
@@ -90,18 +102,23 @@
             }
           }
 
-          function handleDshDragOver(event, index) {
+          function handleDragOver(list, event, index) {
             event.preventDefault()
             if (event?.dataTransfer) event.dataTransfer.dropEffect = 'move'
-            if (dragOverIndex !== index) setDragOverIndex(index)
+            setDragState((prev) => (
+              prev && prev.list === list && prev.over !== index ? { ...prev, over: index } : prev
+            ))
           }
 
-          function handleDshDrop(event, index) {
+          function handleDrop(list, event, index) {
             event.preventDefault()
-            const from = dragIndex
-            resetDshDrag()
-            if (from === null || from === index) return
-            updateTier(activeTier, (cur) => ({ ...cur, dsh: moveListItem(cur.dsh, from, index) }))
+            const current = dragState
+            resetDrag()
+            if (!current || current.list !== list || current.from === index) return
+            updateTier(activeTier, (cur) => ({
+              ...cur,
+              [list]: moveListItem(cur[list], current.from, index),
+            }))
           }
 
           function handleAddDshRoute() {
@@ -203,6 +220,14 @@
             setError(null)
             setNotice(null)
             try {
+              // Contract handshake: when the running Host predates this bundle,
+              // skip the doomed `diagnose` call and use the getState fallback.
+              if (contractOutdated) {
+                const snapshot = await callRemote('getState', {})
+                setDoctor(buildLegacyDoctorReport(snapshot))
+                setNotice(t('doctor_host_outdated'))
+                return
+              }
               setDoctor(await callRemote('diagnose', {}))
             } catch (err) {
               const message = describe(err)
@@ -242,6 +267,9 @@
           }
 
           const tierCfg = draft?.tiers?.[activeTier] || { dsh: [], cli: [], preferBackend: 'auto', escalateTo: null }
+          const expectedContract = contractVersion()
+          const hostContract = state?.contract?.version || null
+          const contractOutdated = Boolean(state) && hostContract !== expectedContract
           const catalog = Array.isArray(state?.catalog) ? state.catalog : []
           const clis = state?.localClis || {}
           const cliModels = state?.cliModels || {}
@@ -316,6 +344,12 @@
                     },
                   }, t('auto_fill_btn')),
                   h('button', { type: 'button', className: 'dar-btn small', onClick: () => void loadState(Boolean(dirty)), disabled: loading }, t('refresh')))),
+
+              contractOutdated
+                ? h('div', { className: 'dar-box' },
+                    h('span', { className: 'dar-badge warn' },
+                      t('contract_mismatch', { host: hostContract || 'legacy', ui: expectedContract })))
+                : null,
 
               subSel.available && !subSel.enabled
                 ? h('div', { className: 'dar-box' },
@@ -533,7 +567,7 @@
                     className: 'dar-tab' + (activeTier === tier ? ' active' : ''),
                     onClick: () => {
                       setActiveTier(tier)
-                      resetDshDrag()
+                      resetDrag()
                     },
                   }, t('tier_' + tier + '_name')))),
 
@@ -568,19 +602,19 @@
                         return h('div', {
                           key: itemKey,
                           className: 'dar-item'
-                            + (dragIndex === idx ? ' dragging' : '')
-                            + (dragOverIndex === idx && dragIndex !== idx ? ' drag-over' : ''),
-                          onDragOver: (event) => handleDshDragOver(event, idx),
-                          onDrop: (event) => handleDshDrop(event, idx),
-                          onDragEnd: resetDshDrag,
+                            + (dragState?.list === 'dsh' && dragState.from === idx ? ' dragging' : '')
+                            + (dragState?.list === 'dsh' && dragState.over === idx && dragState.from !== idx ? ' drag-over' : ''),
+                          onDragOver: (event) => handleDragOver('dsh', event, idx),
+                          onDrop: (event) => handleDrop('dsh', event, idx),
+                          onDragEnd: resetDrag,
                         },
                           h('span', {
                             className: 'dar-drag-handle',
                             draggable: true,
                             title: t('drag_handle'),
                             'aria-label': t('drag_handle'),
-                            onDragStart: (event) => handleDshDragStart(event, idx),
-                            onDragEnd: resetDshDrag,
+                            onDragStart: (event) => handleDragStart('dsh', event, idx),
+                            onDragEnd: resetDrag,
                           }, '⋮⋮'),
                           h('div', { className: 'dar-item-main' },
                             h('div', { className: 'dar-row' },
@@ -671,12 +705,30 @@
 
                 // CLI routes list
                 h('div', { className: 'dar-box-title', style: { marginTop: '6px' } }, t('cli_routes_title')),
+                h('p', { className: 'dar-sub' }, t('cli_routes_hint')),
                 tierCfg.cli.length === 0
                   ? h('p', { className: 'dar-sub' }, t('cli_routes_empty'))
                   : h('div', { className: 'dar-list' },
                       tierCfg.cli.map((item, idx) => {
                         const installed = Boolean(clis[item.backend]?.installed)
-                        return h('div', { key: idx + ':' + item.backend + ':' + (item.model || ''), className: 'dar-item' },
+                        const itemKey = item.backend + ':' + (item.model || '') + ':' + (item.effort || '')
+                        return h('div', {
+                          key: itemKey,
+                          className: 'dar-item'
+                            + (dragState?.list === 'cli' && dragState.from === idx ? ' dragging' : '')
+                            + (dragState?.list === 'cli' && dragState.over === idx && dragState.from !== idx ? ' drag-over' : ''),
+                          onDragOver: (event) => handleDragOver('cli', event, idx),
+                          onDrop: (event) => handleDrop('cli', event, idx),
+                          onDragEnd: resetDrag,
+                        },
+                          h('span', {
+                            className: 'dar-drag-handle',
+                            draggable: true,
+                            title: t('drag_handle'),
+                            'aria-label': t('drag_handle'),
+                            onDragStart: (event) => handleDragStart('cli', event, idx),
+                            onDragEnd: resetDrag,
+                          }, '⋮⋮'),
                           h('div', { className: 'dar-item-main' },
                             h('div', { className: 'dar-row' },
                               h('span', { className: 'dar-item-name' },

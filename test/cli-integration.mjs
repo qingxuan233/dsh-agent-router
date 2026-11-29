@@ -1,6 +1,6 @@
 /**
  * Opt-in live CLI integration smoke test (`npm run test:cli-smoke`).
- * Probes whichever local CLIs (`claude`, `codex`, `gemini`, `opencode`) are installed
+ * Probes whichever local CLIs (`claude`, `codex`, `gemini`, `opencode`, `antigravity`) are installed
  * on PATH and verifies read-only invocation + JSON/JSONL parsing + sessionId capture.
  *
  * Skipped automatically in offline CI; run explicitly when validating CLI upgrades.
