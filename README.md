@@ -67,12 +67,27 @@ dsh plugin --profile desktop add git+https://github.com/qingxuan233/dsh-agent-ro
 dsh plugin --profile desktop add link:/path/to/dsh-agent-router
 ```
 
+> 上面的 CLI 只写入依赖，不会登记 `dsh.profile.bundles`。要形成标准 bundle 挂载，请使用下文「安装方式与重复挂载自检」中的 `npm run profile:install`，或直接从 DSH 插件页安装。
+
 1. 安装或切换来源后 **完整重启一次 DSH**（客户端 bundle 与 Typert RPC 清单会被缓存）。
 2. 打开 **插件 → 已安装 → dsh-agent-router**，选择档位方案，并按任务难度维护每一档的模型链。
 3. 点击 **保存配置**，立即热生效；无需重启。
 4. 不确定环境是否就绪时，点 **运行诊断**（或在对话中调用 `router_status` 的 `doctor`）。
 
 > 运行环境：Node.js `>= 24.9.0`，DSH `>= 0.2.2-rc.1 < 0.3.0-0`。
+
+---
+
+## 安装方式与重复挂载自检
+
+本插件必须通过 **标准 bundle 安装**：依赖写入 profile 的 `package.json`，并列入 `dsh.profile.bundles`，由 DSH 自动应用包内 `cordis.patch.yml`。
+
+- **不要**把本包 `cordis.patch.yml` 里的 `- insert:` 块复制到 profile（或 home 级）`cordis.patch.yml`。手工挂载会让 DSH 卸载时提示“其他配置仍在使用这个组合包的组件”。
+- 检测到 `manual` / `duplicate` 挂载时：插件详情页会在档位编辑器上方显示警告，启动日志会输出 profile 路径，`router_status` 的 `doctor` 会新增 `mount` 检查项。
+- 修复：在 profile 目录执行 `node node_modules/dsh-agent-router/scripts/profile-maintenance.mjs repair`（仓库开发者可用 `npm run profile:repair`）。修复会先把将修改的文件备份到 `$DSH_HOME/backups/agent-router-mount-<时间戳>/`，再移除手工 `- insert:` 块并补全 bundle 注册，完成后需**完整重启 DSH**。
+- 只读检查：仓库根执行 `npm run profile:check`；已安装用户执行 `node node_modules/dsh-agent-router/scripts/profile-maintenance.mjs check`。卸载前必须没有手工挂载；`profile-maintenance.mjs uninstall` 检测到时会拒绝执行并提示先修复。
+- 新装或修复注册：在仓库根执行 `npm run profile:install -- --profile desktop --spec "github:qingxuan233/dsh-agent-router#main"`。该命令会执行 `pnpm add` 并写入 `dsh.profile.bundles`，等价于 DSH 插件页的标准 bundle 安装。
+- 注意：`dsh plugin --profile desktop add ...` 只写入依赖，**不会**登记 `dsh.profile.bundles`；单用它在当前 DSH 版本下不会形成标准 bundle 挂载。
 
 ---
 

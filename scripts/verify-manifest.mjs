@@ -94,6 +94,7 @@ for (const file of [
   ...libFiles,
   'scripts/build-client.mjs',
   'scripts/generate-market-index.mjs',
+  'scripts/profile-maintenance.mjs',
   'scripts/smoke-dsh.mjs',
   'scripts/eval-routing.mjs',
   'scripts/verify-manifest.mjs',
@@ -103,6 +104,7 @@ for (const file of [
   'test/cli-fixtures.test.mjs',
   'test/e2e.test.mjs',
   'test/update-check.test.mjs',
+  'test/profile-mount.test.mjs',
 ]) {
   execFileSync(process.execPath, ['--check', join(root, file)], { stdio: 'inherit' })
 }

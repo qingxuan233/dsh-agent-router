@@ -531,6 +531,8 @@
           const recentRuns = Array.isArray(state?.recentRuns) ? state.recentRuns : []
           const activeJobs = Array.isArray(state?.activeJobs) ? state.activeJobs : []
           const subSel = state?.subagentModelSelection || { available: false, enabled: false, allowedModels: [] }
+          const mountInfo = state?.mount || null
+          const mountWarning = Boolean(mountInfo && (mountInfo.state === 'manual' || mountInfo.state === 'duplicate'))
           const detectedLocalProviders = Array.isArray(state?.localProvidersDetected) ? state.localProvidersDetected : []
           const configSource = state?.configSource || (state?.hasCustomOverride ? 'legacy-state' : 'default')
           const sourceLabel = configSource === 'profile-patch'
@@ -848,6 +850,19 @@
                 exportJson
                   ? h('pre', { className: 'dar-tv-pre' }, exportJson)
                   : null),
+
+              mountWarning
+                ? h('div', { className: 'dar-box' },
+                    h('div', { className: 'dar-row' },
+                      h('span', { className: 'dar-badge warn' }, t('mount_warn_title')),
+                      h('span', { className: 'dar-sub' },
+                        t(mountInfo.state === 'duplicate' ? 'mount_warn_duplicate' : 'mount_warn_manual'))),
+                    h('div', { className: 'dar-row' },
+                      h('span', { className: 'dar-label' }, t('mount_warn_profile')),
+                      h('code', { className: 'dar-code' }, mountInfo.profileDir || mountInfo.files?.homePatch || '')),
+                    h('span', { className: 'dar-sub' }, t('mount_warn_fix')),
+                    h('code', { className: 'dar-code' }, t('mount_repair_command')))
+                : null,
 
               // Tier layout presets, tabs & editor
               h('div', { className: 'dar-box' },
@@ -1292,7 +1307,7 @@
                           h('div', { className: 'dar-item-main' },
                             h('div', { className: 'dar-row' },
                               h('span', { className: 'dar-item-name' }, t('doctor_check_' + String(check.id).replace(/-/g, '_'))),
-                              h('span', { className: 'dar-badge ' + (check.status === 'ok' ? 'ok' : 'warn') }, check.status)),
+                              h('span', { className: 'dar-badge ' + (check.status === 'ok' ? 'ok' : check.status === 'info' ? 'off' : 'warn') }, check.status)),
                             h('span', { className: 'dar-item-meta' }, check.message),
                             check.hint
                               ? h('span', { className: 'dar-item-meta' }, t('doctor_hint_label') + ': ' + check.hint)

@@ -8,6 +8,36 @@ Releases before `1.7.0` are documented in the git history.
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-11-29
+
+### Added
+
+- `lib/profile-mount.js` inspects how the plugin is mounted: standard bundle,
+  manual `- insert:` mount, duplicate (both), or unknown/ambiguous profile. It
+  reads the profile and home `cordis.patch.yml` plus `dsh.profile.bundles` and
+  produces actionable Chinese issues without ever throwing.
+- `scripts/profile-maintenance.mjs` with `check`, `repair`, `install`, and
+  `uninstall` subcommands, plus `npm run profile:check` / `npm run profile:repair`.
+  The script ships in the npm package so installed users can repair their
+  profile.
+- The Settings page shows a mount warning above the tier editor, activation
+  logs one warning for manual/duplicate mounts, `getState` exposes a read-only
+  `mount` field, and `doctor` adds a `mount` check.
+
+### Changed
+
+- `applyMountRepair` backs up every file it changes to
+  `$DSH_HOME/backups/agent-router-mount-<yyyyMMdd-HHmmss>/` before removing
+  hand-written insert blocks and ensuring `dsh-agent-router` is listed in
+  `dsh.profile.bundles`.
+
+### Fixed
+
+- Manual mounts that caused DSH to refuse uninstall (“其他配置仍在使用这个组合包的组件”)
+  are now detected and repairable; uninstall refuses until `repair` has run.
+- README (zh/en) documents standard bundle installation, the duplicate-mount
+  warning, backup location, restart requirement, and uninstall prerequisites.
+
 ## [1.8.0] - 2026-11-29
 
 ### Changed

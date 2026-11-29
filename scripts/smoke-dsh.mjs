@@ -42,6 +42,8 @@ async function runActivationSmoke() {
     subagents: {},
   }
   const home = mkdtempSync(join(tmpdir(), 'dsh-agent-router-activation-'))
+  const previousHome = process.env.DSH_HOME
+  process.env.DSH_HOME = home
   try {
     if (!RouterConfigSchema) throw new Error('packaged entry does not export Config')
     apply(ctx, { ledgerFile: join(home, 'state.json') })
@@ -64,6 +66,8 @@ async function runActivationSmoke() {
     }
     return `${EXPECTED_TOOLS.length} tools, ${RPC_ENDPOINTS.length} RPC endpoints`
   } finally {
+    if (previousHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previousHome
     rmSync(home, { recursive: true, force: true })
   }
 }

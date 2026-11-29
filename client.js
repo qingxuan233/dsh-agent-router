@@ -70,6 +70,12 @@ window.__ModuleLoader__.load({
       stats_title: 'Routing Ledger',
       stats_line: 'Total: {total} · Succeeded: {succeeded} · Running: {running} · Failed: {failed} · Escalated: {escalated}',
       subagent_sel_warn: 'DSH subagent-model-selection is disabled: native subagents are locked to the active session model. Enable subagent-model-selection-settings in DSH to let tiers switch DSH models freely (external CLIs are unaffected).',
+      mount_warn_title: 'Non-standard mount',
+      mount_warn_manual: 'This plugin is manually mounted in the profile patch; DSH will refuse to uninstall it until that hand-written block is removed.',
+      mount_warn_duplicate: 'This plugin is both bundle-installed and manually mounted; DSH treats it as still in use and blocks uninstall.',
+      mount_warn_profile: 'Profile path',
+      mount_warn_fix: 'Run this in the profile directory, then fully restart DSH:',
+      mount_repair_command: 'node node_modules/dsh-agent-router/scripts/profile-maintenance.mjs repair',
       auto_fill_btn: 'Auto-Match Live Models',
       auto_fill_ok: 'Matched live DSH & CLI models into draft — review and click Save Configuration.',
       route_ok: 'Ready',
@@ -96,6 +102,7 @@ window.__ModuleLoader__.load({
       doctor_check_native_jobs: 'Native jobs',
       doctor_check_cost_meter: 'dsh-cost-meter',
       doctor_check_ledger: 'Routing ledger',
+      doctor_check_mount: 'Install mount mode',
       doctor_check_background_queue: 'Background queue',
       recent_title: 'Recent Routed Runs ({count})',
       recent_empty: 'No routed tasks recorded yet.',
@@ -257,6 +264,12 @@ window.__ModuleLoader__.load({
       stats_title: '调度账本统计',
       stats_line: '总计: {total} · 成功: {succeeded} · 运行中: {running} · 失败: {failed} · 自动升阶: {escalated}',
       subagent_sel_warn: 'DSH 当前未开启 subagent-model-selection：原生子智能体仅能沿用主会话当前模型。如需让各档位自由切换不同 DSH 模型，请在 DSH 配置中开启 subagent-model-selection-settings（外部 CLI 不受此限制）。',
+      mount_warn_title: '非标准挂载',
+      mount_warn_manual: '检测到本插件被手工挂载到 profile 配置中；在删除这段手写内容前，DSH 会拒绝卸载。',
+      mount_warn_duplicate: '本插件同时通过 bundle 注册和手工挂载安装，DSH 会认为组件仍在使用并阻止卸载。',
+      mount_warn_profile: 'Profile 路径',
+      mount_warn_fix: '请在 profile 目录执行以下命令，然后完整重启 DSH：',
+      mount_repair_command: 'node node_modules/dsh-agent-router/scripts/profile-maintenance.mjs repair',
       auto_fill_btn: '从本机已注册模型智能匹配',
       auto_fill_ok: '已按本机可用模型与 CLI 自动生成草稿，请检查后点击「保存配置」。',
       route_ok: '可用',
@@ -283,6 +296,7 @@ window.__ModuleLoader__.load({
       doctor_check_native_jobs: '原生后台任务',
       doctor_check_cost_meter: 'dsh-cost-meter',
       doctor_check_ledger: '调度账本',
+      doctor_check_mount: '安装挂载方式',
       doctor_check_background_queue: '后台队列',
       recent_title: '最近调度记录（{count}）',
       recent_empty: '暂无调度记录。',
@@ -2011,6 +2025,8 @@ window.__ModuleLoader__.load({
           const recentRuns = Array.isArray(state?.recentRuns) ? state.recentRuns : []
           const activeJobs = Array.isArray(state?.activeJobs) ? state.activeJobs : []
           const subSel = state?.subagentModelSelection || { available: false, enabled: false, allowedModels: [] }
+          const mountInfo = state?.mount || null
+          const mountWarning = Boolean(mountInfo && (mountInfo.state === 'manual' || mountInfo.state === 'duplicate'))
           const detectedLocalProviders = Array.isArray(state?.localProvidersDetected) ? state.localProvidersDetected : []
           const configSource = state?.configSource || (state?.hasCustomOverride ? 'legacy-state' : 'default')
           const sourceLabel = configSource === 'profile-patch'
@@ -2328,6 +2344,19 @@ window.__ModuleLoader__.load({
                 exportJson
                   ? h('pre', { className: 'dar-tv-pre' }, exportJson)
                   : null),
+
+              mountWarning
+                ? h('div', { className: 'dar-box' },
+                    h('div', { className: 'dar-row' },
+                      h('span', { className: 'dar-badge warn' }, t('mount_warn_title')),
+                      h('span', { className: 'dar-sub' },
+                        t(mountInfo.state === 'duplicate' ? 'mount_warn_duplicate' : 'mount_warn_manual'))),
+                    h('div', { className: 'dar-row' },
+                      h('span', { className: 'dar-label' }, t('mount_warn_profile')),
+                      h('code', { className: 'dar-code' }, mountInfo.profileDir || mountInfo.files?.homePatch || '')),
+                    h('span', { className: 'dar-sub' }, t('mount_warn_fix')),
+                    h('code', { className: 'dar-code' }, t('mount_repair_command')))
+                : null,
 
               // Tier layout presets, tabs & editor
               h('div', { className: 'dar-box' },
@@ -2772,7 +2801,7 @@ window.__ModuleLoader__.load({
                           h('div', { className: 'dar-item-main' },
                             h('div', { className: 'dar-row' },
                               h('span', { className: 'dar-item-name' }, t('doctor_check_' + String(check.id).replace(/-/g, '_'))),
-                              h('span', { className: 'dar-badge ' + (check.status === 'ok' ? 'ok' : 'warn') }, check.status)),
+                              h('span', { className: 'dar-badge ' + (check.status === 'ok' ? 'ok' : check.status === 'info' ? 'off' : 'warn') }, check.status)),
                             h('span', { className: 'dar-item-meta' }, check.message),
                             check.hint
                               ? h('span', { className: 'dar-item-meta' }, t('doctor_hint_label') + ': ' + check.hint)

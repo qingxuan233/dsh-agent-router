@@ -67,12 +67,27 @@ dsh plugin --profile desktop add git+https://github.com/qingxuan233/dsh-agent-ro
 dsh plugin --profile desktop add link:/path/to/dsh-agent-router
 ```
 
+> The CLI above only writes the dependency and does not register `dsh.profile.bundles`. For a standard bundle mount, use `npm run profile:install` from the “Install modes” section below, or install from the DSH plugin page.
+
 1. **Fully restart DSH** after installing or switching package paths (client bundle and Typert RPC manifest are cached).
 2. Open **Plugins → Installed → dsh-agent-router**, pick a tier layout, and adjust each tier chain.
 3. Click **Save Configuration**; changes apply immediately without restart.
 4. If unsure, click **Run diagnostics**, or call `router_status` with `doctor`.
 
 > Runtime: Node.js `>= 24.9.0`, DSH `>= 0.2.2-rc.1 < 0.3.0-0`.
+
+---
+
+## Install modes and duplicate-mount check
+
+This plugin must be installed as a **standard bundle**: the dependency is listed in the profile `package.json` and in `dsh.profile.bundles`, and DSH applies the package's own `cordis.patch.yml`.
+
+- Do **not** copy the package's `- insert:` block into the profile (or home-level) `cordis.patch.yml`. A manual mount makes DSH refuse uninstall with “其他配置仍在使用这个组合包的组件” (“other configs still use components from this bundle”).
+- On a `manual` / `duplicate` mount, the Plugin Detail page shows a warning above the tier editor, startup logs include the profile path, and the `doctor` action reports a `mount` check.
+- Repair: run `node node_modules/dsh-agent-router/scripts/profile-maintenance.mjs repair` in the profile directory (repo developers can use `npm run profile:repair`). Every file that changes is backed up to `$DSH_HOME/backups/agent-router-mount-<timestamp>/` first; the hand-written `- insert:` blocks are removed and the bundle registration is completed. **Fully restart DSH** afterwards.
+- Read-only check: `npm run profile:check` from the repo, or `node node_modules/dsh-agent-router/scripts/profile-maintenance.mjs check` for installed users. Uninstall requires that no manual mount remains; `profile-maintenance.mjs uninstall` refuses and asks you to repair first.
+- Fresh install or registration fix: from the repo, run `npm run profile:install -- --profile desktop --spec "github:qingxuan233/dsh-agent-router#main"`. It runs `pnpm add` and writes `dsh.profile.bundles`, matching a standard bundle install from the DSH plugin page.
+- Note: `dsh plugin --profile desktop add ...` only writes the dependency and does **not** register `dsh.profile.bundles`; on its own it does not create a standard bundle mount in current DSH builds.
 
 ---
 
