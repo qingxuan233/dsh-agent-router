@@ -19,7 +19,7 @@ jobs:
     outputs:
       hosts: ${{ steps.matrix.outputs.hosts }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Read the supported host matrix
         id: matrix
         run: |
@@ -34,7 +34,7 @@ jobs:
         node: [24]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
@@ -57,7 +57,7 @@ jobs:
       matrix:
         host: ${{ fromJSON(needs.compatibility.outputs.hosts) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 24

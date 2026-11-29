@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # No registry-url here on purpose: setup-node would write
       # .npmrc with //registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN},
       # and Trusted Publishing does not provide NODE_AUTH_TOKEN. npm then
