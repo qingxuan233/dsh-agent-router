@@ -138,6 +138,7 @@ window.__ModuleLoader__.load({
       export_ready: 'Config JSON is shown below; copy it to share.',
       import_empty: 'Paste a config JSON first.',
       import_applied: 'Config imported and applied immediately.',
+      auto_fixed: 'auto-fixed {count} item(s): {detail}',
       import_legacy_ok: 'Migrated legacy state.json config into Profile cordis.patch.yml.',
       active_jobs_title: 'Active Background CLI Jobs ({count})',
       cancel_job: 'Cancel',
@@ -324,6 +325,7 @@ window.__ModuleLoader__.load({
       export_ready: '配置 JSON 已生成，可复制分享。',
       import_empty: '请先粘贴配置 JSON。',
       import_applied: '配置已导入并立即生效。',
+      auto_fixed: '已自动修复 {count} 项：{detail}',
       import_legacy_ok: '已将旧版 state.json 配置迁移写入 Profile cordis.patch.yml。',
       active_jobs_title: '运行中后台 CLI 队列（{count}）',
       cancel_job: '取消任务',
@@ -794,7 +796,7 @@ window.__ModuleLoader__.load({
       return extras
     }
 
-    function normalizeOne(id, raw, fallback, issues) {
+    function normalizeOne(id, raw, fallback, warnings) {
       const base = (fallback && fallback[id]) || SKELETON_BY_ID[id] || {}
       const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
       const extras = pickTierExtras(src)
@@ -814,10 +816,10 @@ window.__ModuleLoader__.load({
       const dsh = sanitizeDshRoutes(dshRaw, [])
       const cli = sanitizeCliRoutes(cliRaw, [])
       if (Array.isArray(dshRaw) && dsh.length < dshRaw.length) {
-        issues.push(`档位「${name}」有 ${dshRaw.length - dsh.length} 条 DSH 路由缺少 provider/model，已忽略`)
+        warnings.push(`档位「${name}」有 ${dshRaw.length - dsh.length} 条 DSH 路由缺少 provider/model，已忽略`)
       }
       if (Array.isArray(cliRaw) && cli.length < cliRaw.length) {
-        issues.push(`档位「${name}」有 ${cliRaw.length - cli.length} 条 CLI 路由后端无效，已忽略`)
+        warnings.push(`档位「${name}」有 ${cliRaw.length - cli.length} 条 CLI 路由后端无效，已忽略`)
       }
       const escalateTo = src.escalateTo !== undefined ? src.escalateTo : base.escalateTo
       return {
@@ -952,13 +954,13 @@ window.__ModuleLoader__.load({
       return null
     }
 
-    function repairRanges(entries, issues) {
+    function repairRanges(entries, warnings) {
       const normals = sortedNormalTiers(entries)
       for (let i = 1; i < normals.length; i += 1) {
         const prev = normals[i - 1][1]
         const current = normals[i][1]
         if (prev.maxScore !== null && current.minScore >= prev.maxScore) continue
-        issues.push(`档位「${prev.name}」与「${current.name}」的分数区间重叠`)
+        warnings.push(`档位「${prev.name}」与「${current.name}」的分数区间重叠，已自动收窄`)
         // A bounded previous tier already has a usable boundary. An unbounded one
         // must be narrowed here as well, otherwise it keeps swallowing the current
         // tier's range and the overlap is never actually repaired.
@@ -971,30 +973,30 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function uniqueNames(entries, issues) {
+    function uniqueNames(entries, warnings) {
       const seen = new Map()
       for (const [id, entry] of sortTierEntries(entries)) {
         const key = entry.name.toLowerCase()
         if (!key) {
-          issues.push(`档位 ${id} 的名称不能为空`)
+          warnings.push(`档位 ${id} 的名称不能为空，已使用 id 代替`)
           entry.name = id
           continue
         }
         if (seen.has(key)) {
-          issues.push(`档位名称重复：「${entry.name}」`)
+          warnings.push(`档位名称重复：「${entry.name}」，已自动改为「${entry.name}（${id}）」`)
           entry.name = `${entry.name}（${id}）`.slice(0, MAX_TIER_NAME)
         }
         seen.set(entry.name.toLowerCase(), id)
       }
     }
 
-    function resolveEscalations(entries, issues) {
+    function resolveEscalations(entries, warnings) {
       const normals = sortedNormalTiers(entries)
       for (const [id, entry] of sortTierEntries(entries)) {
         if (entry.role === 'review') {
           if (entry.escalateTo !== undefined && entry.escalateTo !== null) {
             if (!entries[entry.escalateTo] || entry.escalateTo === id) {
-              issues.push(`档位「${entry.name}」的升阶目标不存在，已清除`)
+              warnings.push(`档位「${entry.name}」的升阶目标不存在，已清除`)
               entry.escalateTo = null
             }
           } else {
@@ -1011,7 +1013,7 @@ window.__ModuleLoader__.load({
         }
         if (entry.escalateTo === null) continue
         if (!entries[entry.escalateTo] || entry.escalateTo === id) {
-          issues.push(`档位「${entry.name}」的升阶目标不存在，已改为${nextId ? `「${entries[nextId].name}」` : '无'}`)
+          warnings.push(`档位「${entry.name}」的升阶目标不存在，已改为${nextId ? `「${entries[nextId].name}」` : '无'}`)
           entry.escalateTo = nextId
         }
       }
@@ -1024,12 +1026,17 @@ window.__ModuleLoader__.load({
      * - `authoritative: false` merges supplied overrides over `baseTiers` by id.
      * - Invalid input falls back to `baseTiers`, then to the built-in skeleton.
      *
+     * `issues` are blocking problems that cannot be repaired safely (for example a
+     * map without any normal tier). `warnings` describe problems that were already
+     * repaired automatically (overlaps, duplicate names, dropped routes, ...).
+     *
      * @param {unknown} input
      * @param {{ authoritative?: boolean, baseTiers?: Record<string, any> }} [options]
-     * @returns {{ tiers: Record<string, any>, issues: string[] }}
+     * @returns {{ tiers: Record<string, any>, issues: string[], warnings: string[] }}
      */
     function normalizeTierEntries(input, { authoritative = false, baseTiers = null } = {}) {
       const issues = []
+      const warnings = []
       const fallback = baseTiers && typeof baseTiers === 'object'
         ? baseTiers
         : Object.fromEntries(DEFAULT_TIER_SKELETON.map(entry => [entry.id, { ...entry }]))
@@ -1037,7 +1044,7 @@ window.__ModuleLoader__.load({
 
       let ids = []
       if (!source) {
-        if (input !== undefined) issues.push('档位配置无效，已恢复默认档位')
+        if (input !== undefined) warnings.push('档位配置无效，已恢复默认档位')
         ids = Object.keys(fallback)
       } else if (authoritative) {
         ids = Object.keys(source)
@@ -1046,33 +1053,33 @@ window.__ModuleLoader__.load({
       }
 
       if (ids.length === 0) {
-        issues.push('至少需要保留一个普通档位')
+        warnings.push('档位配置为空，已使用默认档位')
         ids = Object.keys(fallback)
       }
       if (ids.length > MAX_TIERS) {
-        issues.push(`档位数量不能超过 ${MAX_TIERS} 个，多余的档位已忽略`)
+        warnings.push(`档位数量不能超过 ${MAX_TIERS} 个，多余的档位已忽略`)
         ids = ids.slice(0, MAX_TIERS)
       }
 
       const entries = {}
       for (const id of ids) {
         if (!TIER_ID_RE.test(id)) {
-          issues.push(`档位 id「${id}」无效：需以字母开头，仅含字母、数字、- 或 _`)
+          warnings.push(`档位 id「${id}」无效：需以字母开头，仅含字母、数字、- 或 _，已忽略`)
           continue
         }
         const raw = source && Object.prototype.hasOwnProperty.call(source, id) ? source[id] : undefined
         const base = fallback[id]
-        entries[id] = normalizeOne(id, raw ?? base ?? {}, fallback, issues)
+        entries[id] = normalizeOne(id, raw ?? base ?? {}, fallback, warnings)
       }
 
       if (Object.keys(entries).length === 0) {
-        issues.push('档位配置为空，已恢复默认档位')
-        for (const [id, entry] of Object.entries(fallback)) entries[id] = normalizeOne(id, entry, fallback, issues)
+        warnings.push('档位配置为空，已恢复默认档位')
+        for (const [id, entry] of Object.entries(fallback)) entries[id] = normalizeOne(id, entry, fallback, warnings)
       }
 
-      uniqueNames(entries, issues)
-      repairRanges(entries, issues)
-      resolveEscalations(entries, issues)
+      uniqueNames(entries, warnings)
+      repairRanges(entries, warnings)
+      resolveEscalations(entries, warnings)
 
       const normalCount = Object.values(entries).filter(entry => entry.role !== 'review').length
       if (normalCount === 0) {
@@ -1083,10 +1090,10 @@ window.__ModuleLoader__.load({
         uniqueNames(replacement, [])
         repairRanges(replacement, [])
         resolveEscalations(replacement, [])
-        return { tiers: replacement, issues }
+        return { tiers: replacement, issues, warnings }
       }
 
-      return { tiers: entries, issues }
+      return { tiers: entries, issues, warnings }
     }
 
     /**
@@ -1471,6 +1478,12 @@ window.__ModuleLoader__.load({
           return next
         }
 
+        function noticeWithWarnings(base, warnings) {
+          if (!Array.isArray(warnings) || warnings.length === 0) return base
+          const detail = warnings.slice(0, 3).join('；')
+          return `${base} · ${t('auto_fixed', { count: warnings.length, detail })}`
+        }
+
         function BundleConfigSection(props) {
           if (props?.view === 'summary') {
             return h(RouterSummary, null)
@@ -1644,7 +1657,7 @@ window.__ModuleLoader__.load({
               })
               setState((prev) => ({ ...prev, config: res.config, hasCustomOverride: true }))
               setDraft(cloneConfig(res.config))
-              setNotice(t('saved_ok', { at: new Date().toLocaleTimeString() }))
+              setNotice(noticeWithWarnings(t('saved_ok', { at: new Date().toLocaleTimeString() }), res.warnings))
             } catch (err) {
               setError(t('save_err', { error: describe(err) }))
             } finally {
@@ -1693,7 +1706,7 @@ window.__ModuleLoader__.load({
             try {
               const res = await callRemote('importLegacyConfig', {})
               if (res?.ok) {
-                setNotice(t('import_legacy_ok'))
+                setNotice(noticeWithWarnings(t('import_legacy_ok'), res.warnings))
                 await loadState(false)
               }
             } catch (err) {
@@ -1710,7 +1723,7 @@ window.__ModuleLoader__.load({
             try {
               const res = await callRemote('applyPreset', { preset: name })
               if (res?.ok) {
-                setNotice(t('preset_applied', { name: t('preset_' + name) }))
+                setNotice(noticeWithWarnings(t('preset_applied', { name: t('preset_' + name) }), res.warnings))
                 await loadState(false)
               }
             } catch (err) {
@@ -1747,7 +1760,7 @@ window.__ModuleLoader__.load({
               if (res?.ok) {
                 setImportText('')
                 setExportJson(null)
-                setNotice(t('import_applied'))
+                setNotice(noticeWithWarnings(t('import_applied'), res.warnings))
                 await loadState(false)
               }
             } catch (err) {

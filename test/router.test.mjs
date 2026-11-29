@@ -1816,7 +1816,7 @@ test('custom tier layout is authoritative and removed tiers stay removed', () =>
   assert.deepEqual(Object.keys(sanitized.tiers).sort(), ['T1', 'T3'])
 })
 
-test('tier validation rejects duplicate names, overlapping ranges, and missing normal tiers', () => {
+test('tier normalization repairs duplicate names, overlaps, and bad escalation targets', () => {
   const duplicate = RouterConfig['~standard'].validate({
     configVersion: CONFIG_VERSION,
     tierLayout: 'custom',
@@ -1825,7 +1825,10 @@ test('tier validation rejects duplicate names, overlapping ranges, and missing n
       b: { name: '同名', role: 'normal', minScore: 2, maxScore: 4 },
     },
   })
-  assert.ok(duplicate.issues?.some(issue => issue.message.includes('名称重复')))
+  assert.ok(!duplicate.issues, 'duplicate names are repaired instead of rejected')
+  const dupTiers = duplicate.value.tiers.get()
+  assert.equal(dupTiers.a.name, '同名')
+  assert.equal(dupTiers.b.name, '同名（b）')
 
   const overlap = RouterConfig['~standard'].validate({
     configVersion: CONFIG_VERSION,
@@ -1835,7 +1838,18 @@ test('tier validation rejects duplicate names, overlapping ranges, and missing n
       b: { name: 'B', role: 'normal', minScore: 2, maxScore: 4 },
     },
   })
-  assert.ok(overlap.issues?.some(issue => issue.message.includes('重叠')))
+  assert.ok(!overlap.issues, 'overlapping ranges are repaired instead of rejected')
+  const overlapTiers = overlap.value.tiers.get()
+  assert.equal(overlapTiers.a.maxScore, 3)
+  assert.equal(overlapTiers.b.minScore, 3)
+  assert.equal(overlapTiers.b.maxScore, 4)
+
+  const repaired = normalizeTierEntries({
+    a: { name: 'A', role: 'normal', minScore: 0, maxScore: 3 },
+    b: { name: 'B', role: 'normal', minScore: 2, maxScore: 4 },
+  }, { authoritative: true })
+  assert.deepEqual(repaired.issues, [])
+  assert.ok(repaired.warnings.some(warning => warning.includes('重叠')))
 
   const noNormal = RouterConfig['~standard'].validate({
     configVersion: CONFIG_VERSION,
@@ -1849,7 +1863,8 @@ test('tier validation rejects duplicate names, overlapping ranges, and missing n
     tierLayout: 'custom',
     tiers: { a: { name: 'A', role: 'normal', minScore: 0, maxScore: 2, escalateTo: 'missing' } },
   })
-  assert.ok(badEscalation.issues?.some(issue => issue.message.includes('升阶')))
+  assert.ok(!badEscalation.issues, 'a bad escalation target is repaired instead of rejected')
+  assert.equal(badEscalation.value.tiers.get().a.escalateTo, null)
 
   const gap = RouterConfig['~standard'].validate({
     configVersion: CONFIG_VERSION,
@@ -1904,7 +1919,8 @@ test('tier range repair narrows an unbounded tier instead of leaving the overlap
   assert.equal(repaired.tiers.quick.maxScore, 2)
   assert.equal(repaired.tiers.deep.minScore, 2)
   assert.equal(repaired.tiers.deep.maxScore, 4)
-  assert.ok(repaired.issues.some(issue => issue.includes('重叠')))
+  assert.ok(repaired.warnings.some(issue => issue.includes('重叠')))
+  assert.deepEqual(repaired.issues, [])
   assert.deepEqual(validateTierEntries(repaired.tiers), [])
 
   // Equal lower bounds need a one-point boundary so both tiers stay valid.
@@ -1946,10 +1962,12 @@ test('hand-edited or hand-imported overlapping ranges are repaired for profile u
     assert.deepEqual(validateTierEntries(repaired.tiers), [])
   }
 
-  // A pasted import still fails the save/import gate with a clear message
-  // instead of silently rewriting the user's ranges.
+  // A pasted import is repaired the same way as a hand-edited profile instead
+  // of being rejected because normalization changed something.
   const imported = RouterConfig['~standard'].validate(payload)
-  assert.ok(imported.issues?.some(issue => issue.message.includes('重叠')))
+  assert.ok(!imported.issues)
+  assert.equal(imported.value.tiers.get().quick.maxScore, 2)
+  assert.equal(imported.value.tiers.get().deep.minScore, 2)
 })
 
 test('review intent selects a review tier deterministically regardless of key order', () => {
@@ -2233,5 +2251,52 @@ test('nextTopRange gives a normal tier a valid range after the highest tier', ()
     T4: { name: '审查', role: 'review' },
   }
   assert.deepEqual(nextTopRange(converting, 'T4'), { minScore: 1, lastId: 'T1', narrowLastTo: 1 })
+})
+
+test('saveConfig accepts a repairable tier map and reports warnings', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-router-save-warnings-'))
+  try {
+    const provided = new Map()
+    const fakeCtx = {
+      logger: { info() {}, warn() {} },
+      get: () => undefined,
+      provide(key, value) { provided.set(key, value) },
+      tools: { register() {}, get() {} },
+      systemPrompt: { section() {} },
+      agents: { get: () => undefined },
+      subagents: {},
+    }
+    apply(fakeCtx, { ledgerFile: join(dir, 'state.json') })
+    const rpc = provided.get('dsh-agent-router')
+
+    const res = await rpc.saveConfig({
+      config: {
+        configVersion: CONFIG_VERSION,
+        tierLayout: 'custom',
+        tiers: {
+          quick: { name: '快速', role: 'normal', minScore: 0, maxScore: null, dsh: [], cli: [] },
+          deep: { name: '深度', role: 'normal', minScore: 2, maxScore: 4, dsh: [], cli: [] },
+          check: { name: '审查', role: 'review', dsh: [], cli: [] },
+        },
+      },
+    })
+    assert.equal(res.ok, true)
+    assert.ok(Array.isArray(res.warnings) && res.warnings.some(warning => warning.includes('重叠')))
+    assert.equal(res.config.tiers.quick.maxScore, 2)
+    assert.equal(res.config.tiers.deep.minScore, 2)
+    assert.equal(res.config.tiers.deep.maxScore, 4)
+
+    const rejected = await rpc.saveConfig({
+      config: {
+        configVersion: CONFIG_VERSION,
+        tierLayout: 'custom',
+        tiers: { check: { name: '审查', role: 'review', dsh: [], cli: [] } },
+      },
+    }).then(() => null, (err) => err)
+    assert.ok(rejected instanceof Error)
+    assert.match(rejected.message, /普通/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 

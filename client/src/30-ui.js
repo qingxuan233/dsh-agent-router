@@ -1,3 +1,9 @@
+        function noticeWithWarnings(base, warnings) {
+          if (!Array.isArray(warnings) || warnings.length === 0) return base
+          const detail = warnings.slice(0, 3).join('；')
+          return `${base} · ${t('auto_fixed', { count: warnings.length, detail })}`
+        }
+
         function BundleConfigSection(props) {
           if (props?.view === 'summary') {
             return h(RouterSummary, null)
@@ -171,7 +177,7 @@
               })
               setState((prev) => ({ ...prev, config: res.config, hasCustomOverride: true }))
               setDraft(cloneConfig(res.config))
-              setNotice(t('saved_ok', { at: new Date().toLocaleTimeString() }))
+              setNotice(noticeWithWarnings(t('saved_ok', { at: new Date().toLocaleTimeString() }), res.warnings))
             } catch (err) {
               setError(t('save_err', { error: describe(err) }))
             } finally {
@@ -220,7 +226,7 @@
             try {
               const res = await callRemote('importLegacyConfig', {})
               if (res?.ok) {
-                setNotice(t('import_legacy_ok'))
+                setNotice(noticeWithWarnings(t('import_legacy_ok'), res.warnings))
                 await loadState(false)
               }
             } catch (err) {
@@ -237,7 +243,7 @@
             try {
               const res = await callRemote('applyPreset', { preset: name })
               if (res?.ok) {
-                setNotice(t('preset_applied', { name: t('preset_' + name) }))
+                setNotice(noticeWithWarnings(t('preset_applied', { name: t('preset_' + name) }), res.warnings))
                 await loadState(false)
               }
             } catch (err) {
@@ -274,7 +280,7 @@
               if (res?.ok) {
                 setImportText('')
                 setExportJson(null)
-                setNotice(t('import_applied'))
+                setNotice(noticeWithWarnings(t('import_applied'), res.warnings))
                 await loadState(false)
               }
             } catch (err) {

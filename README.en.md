@@ -170,7 +170,8 @@ The Plugin Detail page offers three one-click layouts. Only names and score rang
 ### Score ranges (advanced)
 
 - Normal tiers use `[minScore, maxScore)`; leave `maxScore` blank for no upper limit.
-- Ranges stay under “Advanced settings”; most users never need them. Invalid ranges, duplicate names, and a missing normal tier are rejected both by the UI and the Host.
+- Ranges stay under “Advanced settings”; most users never need them. Overlapping ranges, duplicate names, invalid routes, and invalid escalation targets are repaired automatically and reported as auto-fixes on save/import; only issues that cannot be repaired safely (for example a map with no normal tier) are blocked.
+- Hand-edited Profile YAML, legacy `state.json`, and UI imports share the same normalization rules, so a config that loads from YAML is no longer rejected when pasted into the import box.
 - Gaps between ranges are allowed; ranges do not have to be contiguous.
 
 ### Migrating from configVersion 1
