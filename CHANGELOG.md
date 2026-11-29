@@ -8,6 +8,13 @@ Releases before `1.7.0` are documented in the git history.
 
 ## [Unreleased]
 
+## [1.9.1] - 2026-11-29
+
+### Changed
+
+- Release-only patch: no functional changes since 1.9.0. Bumped to validate npm
+  Trusted Publishing through the tag-driven OIDC workflow.
+
 ## [1.9.0] - 2026-11-29
 
 ### Added
