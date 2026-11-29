@@ -67,7 +67,24 @@ window.__ModuleLoader__.load({
       cli_installed: 'Installed',
       cli_missing: 'Not found',
       stats_title: 'Routing Ledger',
-      stats_line: 'Total: {total} · Succeeded: {succeeded} · Failed: {failed} · Escalated: {escalated}',
+      stats_line: 'Total: {total} · Succeeded: {succeeded} · Running: {running} · Failed: {failed} · Escalated: {escalated}',
+      subagent_sel_warn: 'DSH subagent-model-selection is disabled: native subagents are locked to the active session model. Enable subagent-model-selection-settings in DSH to let T1–T4 switch DSH models freely (external CLIs are unaffected).',
+      auto_fill_btn: 'Auto-Match Live Models',
+      auto_fill_ok: 'Matched live DSH & CLI models into draft — review and click Save Configuration.',
+      route_ok: 'Ready',
+      route_missing_llm: 'Not in ctx.llm',
+      route_blocked_allowlist: 'Not in allowlist',
+      route_cli_missing: 'CLI not found',
+      route_duplicate: 'This route already exists in the current tier.',
+      test_title: 'Dry-Run Route Preview',
+      test_placeholder: 'Enter a sample task (e.g. "Review auth diff for security issues")…',
+      test_btn: 'Test Route',
+      testing: 'Testing…',
+      recent_title: 'Recent Routed Runs ({count})',
+      recent_empty: 'No routed tasks recorded yet.',
+      recent_toggle_show: 'Show',
+      recent_toggle_hide: 'Hide',
+      summary_line: 'T1–T4 routing · {prefer} · {clis}/{totalClis} CLIs ready · {total} runs',
       cooldowns_title: 'Circuit-Breaker Cooldowns',
       cooldowns_none: 'All routes healthy (no active cooldowns)',
       clear_cooldowns: 'Clear cooldowns',
@@ -77,6 +94,19 @@ window.__ModuleLoader__.load({
       auto_escalate: 'Auto-escalate on tier failure (T1 → T2 → T3)',
       budget_guard: 'Budget guard via dsh-cost-meter (prefer low-cost/CLI near limit)',
       peak_avoidance: 'Avoid DeepSeek-family routes during 2x peak pricing hours',
+      adaptive_ranking: 'Adaptive routing via historical EWMA latency & success rates',
+      default_background: 'Run external CLI dispatches asynchronously in background queue by default',
+      max_concurrent_cli: 'Max concurrent async CLI jobs',
+      config_src_profile: 'Saved in Profile (cordis.patch.yml)',
+      config_src_legacy: 'Legacy override (state.json)',
+      config_src_default: 'Using built-in defaults',
+      import_legacy_btn: 'Migrate Legacy Config to Profile',
+      import_legacy_ok: 'Migrated legacy state.json config into Profile cordis.patch.yml.',
+      active_jobs_title: 'Active Background CLI Jobs ({count})',
+      cancel_job: 'Cancel',
+      job_cancelled: 'Cancelled job {runId}',
+      worktree_badge: 'branch: {branch}',
+      merged_badge: 'merged',
       cost_meter_title: 'dsh-cost-meter Link',
       cost_today: 'Today: {sym}{today}',
       cost_budget: 'Budget: {sym}{used} / {sym}{amount} ({pct}%)',
@@ -136,7 +166,24 @@ window.__ModuleLoader__.load({
       cli_installed: '已安装',
       cli_missing: '未检测到',
       stats_title: '调度账本统计',
-      stats_line: '总计: {total} · 成功: {succeeded} · 失败: {failed} · 自动升阶: {escalated}',
+      stats_line: '总计: {total} · 成功: {succeeded} · 运行中: {running} · 失败: {failed} · 自动升阶: {escalated}',
+      subagent_sel_warn: 'DSH 当前未开启 subagent-model-selection：原生子智能体仅能沿用主会话当前模型。如需让 T1–T4 自由切换不同 DSH 模型，请在 DSH 配置中开启 subagent-model-selection-settings（外部 CLI 不受此限制）。',
+      auto_fill_btn: '从本机已注册模型智能匹配',
+      auto_fill_ok: '已按本机可用模型与 CLI 自动生成草稿，请检查后点击「保存配置」。',
+      route_ok: '可用',
+      route_missing_llm: '未在 ctx.llm 注册',
+      route_blocked_allowlist: '不在子智能体白名单',
+      route_cli_missing: 'CLI 未安装',
+      route_duplicate: '当前档位已存在相同路由。',
+      test_title: '路由定级实时试算',
+      test_placeholder: '输入示例任务（如："审查 auth 模块是否存在并发安全漏洞"）…',
+      test_btn: '测试路由',
+      testing: '计算中…',
+      recent_title: '最近调度记录（{count}）',
+      recent_empty: '暂无调度记录。',
+      recent_toggle_show: '展开',
+      recent_toggle_hide: '收起',
+      summary_line: 'T1–T4 路由 · {prefer} · {clis}/{totalClis} 个 CLI 就绪 · 累计 {total} 次调度',
       cooldowns_title: '熔断冷却状态',
       cooldowns_none: '全部路由健康（当前无冷却项）',
       clear_cooldowns: '清除全部冷却',
@@ -146,6 +193,19 @@ window.__ModuleLoader__.load({
       auto_escalate: '同档全部失败时自动升阶重试（T1 → T2 → T3）',
       budget_guard: '联动 dsh-cost-meter 预算告警：接近或超预算时优先低价/本地 CLI 路由',
       peak_avoidance: '联动峰谷计价：DeepSeek 2× 高峰时段优先非 DeepSeek / 本地 CLI',
+      adaptive_ranking: '自适应排序：依据历史 EWMA 延迟与成功率动态微调同档优先级',
+      default_background: '外部 CLI 任务默认走后台异步队列（不阻塞当前对话）',
+      max_concurrent_cli: '后台 CLI 最大并发数',
+      config_src_profile: '配置已托管至 Profile（cordis.patch.yml）',
+      config_src_legacy: '旧版 state.json 覆盖生效中',
+      config_src_default: '使用默认配置',
+      import_legacy_btn: '迁移旧配置到 Profile',
+      import_legacy_ok: '已将旧版 state.json 配置迁移写入 Profile cordis.patch.yml。',
+      active_jobs_title: '运行中后台 CLI 队列（{count}）',
+      cancel_job: '取消任务',
+      job_cancelled: '已取消后台任务 {runId}',
+      worktree_badge: '分支: {branch}',
+      merged_badge: '已合入',
       cost_meter_title: 'dsh-cost-meter 联动状态',
       cost_today: '今日费用：{sym}{today}',
       cost_budget: '预算进度：{sym}{used} / {sym}{amount}（{pct}%）',
@@ -229,6 +289,9 @@ window.__ModuleLoader__.load({
 .dar-msg-ok{font-size:12px;color:var(--dsw-alias-state-success-primary);}
 .dar-msg-err{font-size:12px;color:var(--dsw-alias-state-error-primary);}
 .dar-check{display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;}
+.dar-tv{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border:.5px solid var(--dsw-alias-border-l2,var(--dsw-alias-border-l1));border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-layer-1));font-size:12px;}
+.dar-tv-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;cursor:pointer;}
+.dar-tv-pre{margin:0;padding:8px;border-radius:6px;background:var(--dsw-alias-bg-base,#111);color:var(--dsw-alias-label-primary);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;}
 `
 
     function cloneConfig(cfg) {
@@ -258,6 +321,8 @@ window.__ModuleLoader__.load({
         const t = ctx.locale.bind(PACKAGE)
 
         let mounting = null
+        let mountDisposer = null
+        let disposed = false
         async function callRemote(method, args = {}) {
           const remote = ctx.get('remote')
           if (!remote || typeof remote.$mount !== 'function') {
@@ -266,7 +331,14 @@ window.__ModuleLoader__.load({
           if (mounting === null) {
             mounting = remote.$mount({
               package: PACKAGE,
-              descriptors: descriptorsFor(PACKAGE, ['getState', 'saveConfig', 'resetConfig', 'clearCooldowns']),
+              descriptors: descriptorsFor(PACKAGE, ['getState', 'saveConfig', 'resetConfig', 'clearCooldowns', 'testPlan', 'cancelRun', 'importLegacyConfig']),
+            }).then((dispose) => {
+              if (disposed) {
+                if (typeof dispose === 'function') void dispose()
+                return null
+              }
+              mountDisposer = typeof dispose === 'function' ? dispose : null
+              return mountDisposer
             }).catch((err) => {
               mounting = null
               throw err
@@ -280,9 +352,106 @@ window.__ModuleLoader__.load({
           return unwrapRemoteResult(await ns[method](args))
         }
 
+        function scoreModelClient(modelId, tier) {
+          const m = String(modelId || '').toLowerCase()
+          if (/image|tts|whisper|embedding|moderation/.test(m)) return -100
+          const isLight = /flash|eco|mini|lite|nano|haiku|fast|small|low\b/.test(m)
+          const isCoding = /code|coder|codex|sonnet|chat|medium|dev/.test(m)
+          const isHeavy = /pro\b|opus|reasoner|thinking|xhigh|high\b|max\b|r1\b|o3\b|orchestrator|hydrogen/.test(m)
+          let s = 0
+          if (tier === 'T1') {
+            if (isLight) s += 30
+            if (/eco|lite|mini|haiku|low\b/.test(m)) s += 10
+            if (m === 'deepseek-chat') s += 20
+            if (isHeavy) s -= 25
+          } else if (tier === 'T2') {
+            if (isCoding) s += 25
+            if (isLight && !/lite|nano|low\b/.test(m)) s += 10
+            if (m === 'deepseek-chat') s += 20
+            if (/xhigh|opus/.test(m)) s -= 10
+          } else if (tier === 'T3' || tier === 'T4') {
+            if (isHeavy) s += 30
+            if (tier === 'T4' && isCoding) s += 10
+            if (isLight && !/high/.test(m)) s -= 20
+          }
+          return s
+        }
+
+        function buildSmartDraftFromLive(baseDraft, state) {
+          const next = cloneConfig(baseDraft)
+          const catalog = Array.isArray(state?.catalog) ? state.catalog : []
+          const clis = state?.localClis || {}
+          const cliModels = state?.cliModels || {}
+
+          for (const tier of TIERS) {
+            const scored = []
+            for (const p of catalog) {
+              for (const m of p.models || []) {
+                const s = scoreModelClient(m.id, tier)
+                if (s > -50) scored.push({ provider: p.id, model: m.id, score: s })
+              }
+            }
+            scored.sort((a, b) => b.score - a.score)
+            if (scored.length > 0) {
+              next.tiers[tier].dsh = scored.slice(0, 4).map((x) => ({
+                provider: x.provider,
+                model: x.model,
+                note: 'Auto-matched (' + tier + ')',
+              }))
+            }
+
+            const matchedCli = []
+            const order = tier === 'T1'
+              ? ['gemini', 'claude', 'opencode', 'codex']
+              : (tier === 'T2' ? ['codex', 'opencode', 'claude', 'gemini'] : ['claude', 'codex', 'gemini', 'opencode'])
+            for (const b of order) {
+              if (!clis[b]?.installed) continue
+              const avail = Array.isArray(cliModels[b]?.models) ? cliModels[b].models : []
+              let pickedModel = ''
+              if (avail.length > 0) {
+                const ranked = avail
+                  .map((mid) => ({ mid, score: scoreModelClient(mid, tier) }))
+                  .sort((a, b2) => b2.score - a.score)
+                pickedModel = ranked[0]?.mid || ''
+              }
+              matchedCli.push({
+                backend: b,
+                ...(pickedModel ? { model: pickedModel } : {}),
+                ...(b === 'claude' && tier === 'T1' ? { effort: 'low' } : {}),
+                ...(b === 'claude' && (tier === 'T3' || tier === 'T4') ? { effort: 'high' } : {}),
+              })
+            }
+            if (matchedCli.length > 0) {
+              next.tiers[tier].cli = matchedCli
+            }
+          }
+          return next
+        }
+
         function BundleConfigSection(props) {
-          if (props?.view === 'summary') return null
+          if (props?.view === 'summary') {
+            return h(RouterSummary, null)
+          }
           return h(RouterEditor, null)
+        }
+
+        function RouterSummary() {
+          const [summary, setSummary] = useState(null)
+          useEffect(() => {
+            let alive = true
+            callRemote('getState', {}).then((data) => {
+              if (!alive || !data) return
+              const clis = Object.values(data.localClis || {}).filter((x) => x?.installed).length
+              setSummary(t('summary_line', {
+                prefer: data.config?.preferBackend || 'auto',
+                clis,
+                totalClis: CLI_BACKENDS.length,
+                total: data.stats?.total || 0,
+              }))
+            }).catch(() => {})
+            return () => { alive = false }
+          }, [])
+          return summary ? h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } }, summary) : null
         }
 
         function RouterEditor() {
@@ -297,6 +466,10 @@ window.__ModuleLoader__.load({
           // Add-form temporary states
           const [newDsh, setNewDsh] = useState({ provider: '', model: '', reasoningEffort: '', note: '' })
           const [newCli, setNewCli] = useState({ backend: 'claude', model: '', effort: '', note: '' })
+          const [testTask, setTestTask] = useState('')
+          const [testing, setTesting] = useState(false)
+          const [testResult, setTestResult] = useState(null)
+          const [showRuns, setShowRuns] = useState(false)
 
           async function loadState(preserveDraft = false) {
             setLoading(true)
@@ -378,6 +551,46 @@ window.__ModuleLoader__.load({
             }
           }
 
+          async function handleCancelRun(runId) {
+            try {
+              await callRemote('cancelRun', { runId })
+              setNotice(t('job_cancelled', { runId }))
+              await loadState(true)
+            } catch (err) {
+              setError(describe(err))
+            }
+          }
+
+          async function handleImportLegacy() {
+            setSaving(true)
+            setError(null)
+            try {
+              const res = await callRemote('importLegacyConfig', {})
+              if (res?.ok) {
+                setNotice(t('import_legacy_ok'))
+                await loadState(false)
+              }
+            } catch (err) {
+              setError(describe(err))
+            } finally {
+              setSaving(false)
+            }
+          }
+
+          async function handleTestPlan() {
+            if (!testTask.trim()) return
+            setTesting(true)
+            setError(null)
+            try {
+              const res = await callRemote('testPlan', { task: testTask.trim() })
+              setTestResult(res)
+            } catch (err) {
+              setError(describe(err))
+            } finally {
+              setTesting(false)
+            }
+          }
+
           if (loading && !state) {
             return h('div', { className: 'dar-wrap' },
               h('style', null, CSS),
@@ -399,11 +612,21 @@ window.__ModuleLoader__.load({
           const clis = state?.localClis || {}
           const cliModels = state?.cliModels || {}
           const cooldowns = Array.isArray(state?.cooldowns) ? state.cooldowns : []
-          const stats = state?.stats || { total: 0, succeeded: 0, failed: 0, escalated: 0 }
+          const stats = state?.stats || { total: 0, succeeded: 0, running: 0, failed: 0, escalated: 0 }
+          const recentRuns = Array.isArray(state?.recentRuns) ? state.recentRuns : []
+          const activeJobs = Array.isArray(state?.activeJobs) ? state.activeJobs : []
+          const subSel = state?.subagentModelSelection || { available: false, enabled: false, allowedModels: [] }
+          const configSource = state?.configSource || (state?.hasCustomOverride ? 'legacy-state' : 'default')
+          const sourceLabel = configSource === 'profile-patch'
+            ? t('config_src_profile')
+            : (configSource === 'legacy-state' ? t('config_src_legacy') : t('config_src_default'))
 
+          const catalogLookup = new Map()
           const catalogOptions = []
           for (const p of catalog) {
+            const mset = new Set()
             for (const m of p.models || []) {
+              mset.add(m.id)
               catalogOptions.push({
                 key: p.id + '/' + m.id,
                 provider: p.id,
@@ -411,6 +634,21 @@ window.__ModuleLoader__.load({
                 efforts: m.efforts || [],
               })
             }
+            catalogLookup.set(p.id, mset)
+          }
+
+          function dshRouteStatus(item) {
+            if (catalog.length > 0) {
+              const provSet = catalogLookup.get(item.provider)
+              if (!provSet || !provSet.has(item.model)) {
+                return { kind: 'warn', text: t('route_missing_llm') }
+              }
+            }
+            if (subSel.enabled) {
+              const inList = (subSel.allowedModels || []).some((a) => a.provider === item.provider && a.model === item.model)
+              if (!inList) return { kind: 'warn', text: t('route_blocked_allowlist') }
+            }
+            return { kind: 'ok', text: t('route_ok') }
           }
 
           const selectedCatalogModel = catalogOptions.find((x) => x.provider === newDsh.provider && x.model === newDsh.model)
@@ -424,9 +662,30 @@ window.__ModuleLoader__.load({
                   h('h3', { className: 'dar-title' }, t('section_title')),
                   h('p', { className: 'dar-sub' }, t('section_subtitle'))),
                 h('div', { className: 'dar-row' },
-                  h('span', { className: 'dar-badge ' + (state?.hasCustomOverride ? 'warn' : 'off') },
-                    state?.hasCustomOverride ? t('override_badge') : t('default_badge')),
+                  h('span', { className: 'dar-badge ' + (configSource !== 'default' ? 'ok' : 'off') }, sourceLabel),
+                  state?.hasLegacyOverride
+                    ? h('button', {
+                        type: 'button',
+                        className: 'dar-btn small',
+                        disabled: saving,
+                        onClick: () => void handleImportLegacy(),
+                      }, t('import_legacy_btn'))
+                    : null,
+                  h('button', {
+                    type: 'button',
+                    className: 'dar-btn small',
+                    onClick: () => {
+                      setDraft(buildSmartDraftFromLive(draft, state))
+                      setNotice(t('auto_fill_ok'))
+                      setError(null)
+                    },
+                  }, t('auto_fill_btn')),
                   h('button', { type: 'button', className: 'dar-btn small', onClick: () => void loadState(Boolean(dirty)), disabled: loading }, t('refresh')))),
+
+              subSel.available && !subSel.enabled
+                ? h('div', { className: 'dar-box' },
+                    h('span', { className: 'dar-badge warn' }, t('subagent_sel_warn')))
+                : null,
 
               // Health & Overview
               h('div', { className: 'dar-grid' },
@@ -441,7 +700,7 @@ window.__ModuleLoader__.load({
                     }))),
                 h('div', { className: 'dar-box' },
                   h('div', { className: 'dar-box-title' }, t('stats_title')),
-                  h('div', { className: 'dar-sub' }, t('stats_line', stats)),
+                  h('div', { className: 'dar-sub' }, t('stats_line', { running: 0, ...stats })),
                   h('div', { className: 'dar-row' },
                     h('span', { className: 'dar-box-title' }, t('cooldowns_title') + ':'),
                     cooldowns.length === 0
@@ -510,6 +769,19 @@ window.__ModuleLoader__.load({
                         setNotice(null)
                         setDraft({ ...draft, defaultTimeoutMs: Math.max(10, Number(e.target.value || 300)) * 1000 })
                       },
+                    })),
+                  h('label', { className: 'dar-field' },
+                    h('span', { className: 'dar-label' }, t('max_concurrent_cli')),
+                    h('input', {
+                      className: 'dar-input',
+                      type: 'number',
+                      min: 1,
+                      max: 16,
+                      value: Number(draft.maxConcurrentCli || 3),
+                      onChange: (e) => {
+                        setNotice(null)
+                        setDraft({ ...draft, maxConcurrentCli: Math.max(1, Math.min(16, Number(e.target.value || 3))) })
+                      },
                     }))),
                 h('label', { className: 'dar-check' },
                   h('input', {
@@ -521,6 +793,26 @@ window.__ModuleLoader__.load({
                     },
                   }),
                   t('auto_escalate')),
+                h('label', { className: 'dar-check' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: draft.adaptiveRanking !== false,
+                    onChange: (e) => {
+                      setNotice(null)
+                      setDraft({ ...draft, adaptiveRanking: e.target.checked })
+                    },
+                  }),
+                  t('adaptive_ranking')),
+                h('label', { className: 'dar-check' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: draft.defaultBackground === true,
+                    onChange: (e) => {
+                      setNotice(null)
+                      setDraft({ ...draft, defaultBackground: e.target.checked })
+                    },
+                  }),
+                  t('default_background')),
                 h('label', { className: 'dar-check' },
                   h('input', {
                     type: 'checkbox',
@@ -577,28 +869,33 @@ window.__ModuleLoader__.load({
                 tierCfg.dsh.length === 0
                   ? h('p', { className: 'dar-sub' }, t('dsh_routes_empty'))
                   : h('div', { className: 'dar-list' },
-                      tierCfg.dsh.map((item, idx) => h('div', { key: idx + ':' + item.provider + '/' + item.model, className: 'dar-item' },
-                        h('div', { className: 'dar-item-main' },
-                          h('span', { className: 'dar-item-name' }, (idx + 1) + '. ' + item.provider + '/' + item.model + (item.reasoningEffort ? ' · ' + item.reasoningEffort : '')),
-                          item.note ? h('span', { className: 'dar-item-meta' }, item.note) : null),
-                        h('div', { className: 'dar-row' },
-                          h('button', {
-                            type: 'button',
-                            className: 'dar-btn small',
-                            disabled: idx === 0,
-                            onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: moveItem(cur.dsh, idx, -1) })),
-                          }, t('move_up')),
-                          h('button', {
-                            type: 'button',
-                            className: 'dar-btn small',
-                            disabled: idx === tierCfg.dsh.length - 1,
-                            onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: moveItem(cur.dsh, idx, 1) })),
-                          }, t('move_down')),
-                          h('button', {
-                            type: 'button',
-                            className: 'dar-btn small danger',
-                            onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: cur.dsh.filter((_, i) => i !== idx) })),
-                          }, t('remove')))))),
+                      tierCfg.dsh.map((item, idx) => {
+                        const st = dshRouteStatus(item)
+                        return h('div', { key: idx + ':' + item.provider + '/' + item.model, className: 'dar-item' },
+                          h('div', { className: 'dar-item-main' },
+                            h('div', { className: 'dar-row' },
+                              h('span', { className: 'dar-item-name' }, (idx + 1) + '. ' + item.provider + '/' + item.model + (item.reasoningEffort ? ' · ' + item.reasoningEffort : '')),
+                              h('span', { className: 'dar-badge ' + st.kind }, st.text)),
+                            item.note ? h('span', { className: 'dar-item-meta' }, item.note) : null),
+                          h('div', { className: 'dar-row' },
+                            h('button', {
+                              type: 'button',
+                              className: 'dar-btn small',
+                              disabled: idx === 0,
+                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: moveItem(cur.dsh, idx, -1) })),
+                            }, t('move_up')),
+                            h('button', {
+                              type: 'button',
+                              className: 'dar-btn small',
+                              disabled: idx === tierCfg.dsh.length - 1,
+                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: moveItem(cur.dsh, idx, 1) })),
+                            }, t('move_down')),
+                            h('button', {
+                              type: 'button',
+                              className: 'dar-btn small danger',
+                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: cur.dsh.filter((_, i) => i !== idx) })),
+                            }, t('remove'))))
+                      })),
 
                 // Add DSH model form
                 h('div', { className: 'dar-label' }, t('add_dsh_title')),
@@ -654,9 +951,16 @@ window.__ModuleLoader__.load({
                     className: 'dar-btn',
                     disabled: !newDsh.provider.trim() || !newDsh.model.trim(),
                     onClick: () => {
+                      const prov = newDsh.provider.trim()
+                      const mod = newDsh.model.trim()
+                      if (tierCfg.dsh.some((x) => x.provider === prov && x.model === mod && (x.reasoningEffort || '') === newDsh.reasoningEffort.trim())) {
+                        setError(t('route_duplicate'))
+                        return
+                      }
+                      setError(null)
                       const entry = {
-                        provider: newDsh.provider.trim(),
-                        model: newDsh.model.trim(),
+                        provider: prov,
+                        model: mod,
                         ...(newDsh.reasoningEffort.trim() ? { reasoningEffort: newDsh.reasoningEffort.trim() } : {}),
                         ...(newDsh.note.trim() ? { note: newDsh.note.trim() } : {}),
                       }
@@ -670,32 +974,38 @@ window.__ModuleLoader__.load({
                 tierCfg.cli.length === 0
                   ? h('p', { className: 'dar-sub' }, t('cli_routes_empty'))
                   : h('div', { className: 'dar-list' },
-                      tierCfg.cli.map((item, idx) => h('div', { key: idx + ':' + item.backend + ':' + (item.model || ''), className: 'dar-item' },
-                        h('div', { className: 'dar-item-main' },
-                          h('span', { className: 'dar-item-name' },
-                            (idx + 1) + '. ' + item.backend + (item.model ? ' / ' + item.model : '') + (item.effort ? ' · ' + item.effort : '')),
-                          !item.model && cliModels[item.backend]?.defaultModel
-                            ? h('span', { className: 'dar-item-meta' }, t('cli_inherits_default', { model: cliModels[item.backend].defaultModel }))
-                            : null,
-                          item.note ? h('span', { className: 'dar-item-meta' }, item.note) : null),
-                        h('div', { className: 'dar-row' },
-                          h('button', {
-                            type: 'button',
-                            className: 'dar-btn small',
-                            disabled: idx === 0,
-                            onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: moveItem(cur.cli, idx, -1) })),
-                          }, t('move_up')),
-                          h('button', {
-                            type: 'button',
-                            className: 'dar-btn small',
-                            disabled: idx === tierCfg.cli.length - 1,
-                            onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: moveItem(cur.cli, idx, 1) })),
-                          }, t('move_down')),
-                          h('button', {
-                            type: 'button',
-                            className: 'dar-btn small danger',
-                            onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: cur.cli.filter((_, i) => i !== idx) })),
-                          }, t('remove')))))),
+                      tierCfg.cli.map((item, idx) => {
+                        const installed = Boolean(clis[item.backend]?.installed)
+                        return h('div', { key: idx + ':' + item.backend + ':' + (item.model || ''), className: 'dar-item' },
+                          h('div', { className: 'dar-item-main' },
+                            h('div', { className: 'dar-row' },
+                              h('span', { className: 'dar-item-name' },
+                                (idx + 1) + '. ' + item.backend + (item.model ? ' / ' + item.model : '') + (item.effort ? ' · ' + item.effort : '')),
+                              h('span', { className: 'dar-badge ' + (installed ? 'ok' : 'off') },
+                                installed ? t('cli_installed') : t('route_cli_missing'))),
+                            !item.model && cliModels[item.backend]?.defaultModel
+                              ? h('span', { className: 'dar-item-meta' }, t('cli_inherits_default', { model: cliModels[item.backend].defaultModel }))
+                              : null,
+                            item.note ? h('span', { className: 'dar-item-meta' }, item.note) : null),
+                          h('div', { className: 'dar-row' },
+                            h('button', {
+                              type: 'button',
+                              className: 'dar-btn small',
+                              disabled: idx === 0,
+                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: moveItem(cur.cli, idx, -1) })),
+                            }, t('move_up')),
+                            h('button', {
+                              type: 'button',
+                              className: 'dar-btn small',
+                              disabled: idx === tierCfg.cli.length - 1,
+                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: moveItem(cur.cli, idx, 1) })),
+                            }, t('move_down')),
+                            h('button', {
+                              type: 'button',
+                              className: 'dar-btn small danger',
+                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: cur.cli.filter((_, i) => i !== idx) })),
+                            }, t('remove'))))
+                      })),
 
                 // Add CLI route form
                 h('div', { className: 'dar-label' }, t('add_cli_title')),
@@ -737,14 +1047,21 @@ window.__ModuleLoader__.load({
                     type: 'button',
                     className: 'dar-btn',
                     onClick: () => {
+                      const mod = newCli.model.trim()
+                      const eff = newCli.effort.trim()
+                      if (tierCfg.cli.some((x) => x.backend === newCli.backend && (x.model || '') === mod && (x.effort || '') === eff)) {
+                        setError(t('route_duplicate'))
+                        return
+                      }
+                      setError(null)
                       const entry = {
                         backend: newCli.backend,
-                        ...(newCli.model.trim() ? { model: newCli.model.trim() } : {}),
-                        ...(newCli.effort.trim() ? { effort: newCli.effort.trim() } : {}),
+                        ...(mod ? { model: mod } : {}),
+                        ...(eff ? { effort: eff } : {}),
                         ...(newCli.note.trim() ? { note: newCli.note.trim() } : {}),
                       }
                       updateTier(activeTier, (cur) => ({ ...cur, cli: [...cur.cli, entry] }))
-                      setNewCli({ backend: 'claude', model: '', effort: '', note: '' })
+                      setNewCli({ backend: newCli.backend, model: '', effort: '', note: '' })
                     },
                   }, t('add_btn')))),
 
@@ -773,12 +1090,131 @@ window.__ModuleLoader__.load({
                   onClick: () => void handleResetDefaults(),
                 }, t('reset_defaults')),
                 notice ? h('span', { className: 'dar-msg-ok' }, notice) : null,
-                error ? h('span', { className: 'dar-msg-err' }, error) : null)))
+                error ? h('span', { className: 'dar-msg-err' }, error) : null),
+
+              // Dry-run classifier & route preview
+              h('div', { className: 'dar-box' },
+                h('div', { className: 'dar-box-title' }, t('test_title')),
+                h('div', { className: 'dar-row' },
+                  h('input', {
+                    className: 'dar-input',
+                    style: { flex: '1 1 260px' },
+                    placeholder: t('test_placeholder'),
+                    value: testTask,
+                    onChange: (e) => setTestTask(e.target.value),
+                    onKeyDown: (e) => { if (e.key === 'Enter') void handleTestPlan() },
+                  }),
+                  h('button', {
+                    type: 'button',
+                    className: 'dar-btn',
+                    disabled: testing || !testTask.trim(),
+                    onClick: () => void handleTestPlan(),
+                  }, testing ? t('testing') : t('test_btn'))),
+                testResult
+                  ? h('div', { className: 'dar-list' },
+                      h('div', { className: 'dar-sub' },
+                        testResult.classification?.tier + ' (' + (testResult.policyLabel || '') + ') · ' + (testResult.classification?.domain || '') + ' — ' + (testResult.classification?.reasons || []).join('; ')),
+                      h('div', { className: 'dar-badges' },
+                        (testResult.candidates || []).map((c, idx) => h('span', { key: idx + ':' + c.key, className: 'dar-badge ' + (idx === 0 ? 'ok' : 'off') },
+                          (idx + 1) + '. ' + c.key))))
+                  : null),
+
+              // Active background CLI jobs
+              activeJobs.length > 0
+                ? h('div', { className: 'dar-box' },
+                    h('div', { className: 'dar-box-title' }, t('active_jobs_title', { count: activeJobs.length })),
+                    h('div', { className: 'dar-list' },
+                      activeJobs.map((job) => h('div', { key: job.runId, className: 'dar-item' },
+                        h('div', { className: 'dar-item-main' },
+                          h('div', { className: 'dar-row' },
+                            h('span', { className: 'dar-item-name' }, job.runId + ' · ' + job.tier + ' · ' + job.backend),
+                            h('span', { className: 'dar-badge warn' }, job.status + ' · ' + Math.round((job.elapsedMs || 0) / 1000) + 's')),
+                          job.progress ? h('span', { className: 'dar-item-meta' }, job.progress) : null),
+                        h('button', {
+                          type: 'button',
+                          className: 'dar-btn small danger',
+                          onClick: () => void handleCancelRun(job.runId),
+                        }, t('cancel_job'))))))
+                : null,
+
+              // Recent routed runs
+              h('div', { className: 'dar-box' },
+                h('div', { className: 'dar-head' },
+                  h('div', { className: 'dar-box-title' }, t('recent_title', { count: recentRuns.length })),
+                  recentRuns.length > 0
+                    ? h('button', {
+                        type: 'button',
+                        className: 'dar-btn small',
+                        onClick: () => setShowRuns(!showRuns),
+                      }, showRuns ? t('recent_toggle_hide') : t('recent_toggle_show'))
+                    : null),
+                recentRuns.length === 0
+                  ? h('p', { className: 'dar-sub' }, t('recent_empty'))
+                  : (showRuns
+                      ? h('div', { className: 'dar-list' },
+                          recentRuns.map((r) => h('div', { key: r.runId, className: 'dar-item' },
+                            h('div', { className: 'dar-item-main' },
+                              h('div', { className: 'dar-row' },
+                                h('span', { className: 'dar-item-name' }, r.runId + ' · ' + (r.tier || '?') + ' · ' + (r.route || r.backend || '?') + (r.model ? ' (' + r.model + ')' : '')),
+                                h('span', { className: 'dar-badge ' + (r.status === 'completed' ? 'ok' : (r.status === 'failed' || r.status === 'cancelled' ? 'warn' : 'off')) }, r.status || 'unknown'),
+                                r.worktree?.branch && !r.worktreeCleaned
+                                  ? h('span', { className: 'dar-badge off' }, t('worktree_badge', { branch: r.worktree.branch }))
+                                  : null,
+                                r.mergeCommit ? h('span', { className: 'dar-badge ok' }, t('merged_badge') + ' ' + r.mergeCommit) : null),
+                              r.description ? h('span', { className: 'dar-item-meta' }, r.description + (r.durationMs ? ' · ' + r.durationMs + 'ms' : '') + (typeof r.costUsd === 'number' ? ' · $' + r.costUsd.toFixed(4) : '')) : null,
+                              r.error ? h('span', { className: 'dar-msg-err' }, r.error) : null))))
+                      : null))))
         }
 
         function RowConfigSection(props) {
-          if (props?.view === 'summary') return null
+          if (props?.view === 'summary') {
+            return h(RouterSummary, null)
+          }
           return h(RouterEditor, null)
+        }
+
+        function safeJsonParse(raw) {
+          if (!raw) return null
+          if (typeof raw === 'object') return raw
+          try { return JSON.parse(String(raw)) } catch { return null }
+        }
+
+        function RouterDispatchToolView(props) {
+          const [open, setOpen] = typeof props?.useDisclosure === 'function'
+            ? props.useDisclosure(false)
+            : useState(false)
+          const phase = props?.phase
+          const block = props?.block || {}
+          const callObj = phase === 'result' ? (block.call || {}) : block
+          const args = safeJsonParse(callObj.args?.object || callObj.args) || {}
+          const resultVal = phase === 'result' ? safeJsonParse(block.value ?? block.result) : null
+          const tier = resultVal?.tier || args.tier || 'auto'
+          const routeLabel = resultVal?.route
+            || (resultVal?.backend ? resultVal.backend + (resultVal.model ? '/' + resultVal.model : '') : (args.backend || 'auto'))
+          const status = phase === 'preparing' || phase === 'start'
+            ? 'running'
+            : (resultVal?.mode === 'cli-async' || resultVal?.mode === 'dsh-subagent'
+                ? (resultVal.status || 'dispatched')
+                : (resultVal?.ok === false ? 'failed' : 'completed'))
+
+          return h('div', { className: 'dar-tv' },
+            h('style', null, CSS),
+            h('div', { className: 'dar-tv-head', onClick: () => setOpen(!open) },
+              h('div', { className: 'dar-row' },
+                h('span', { className: 'dar-badge ' + (status === 'completed' ? 'ok' : (status === 'failed' ? 'warn' : 'off')) }, tier),
+                h('strong', { style: { fontSize: '12px' } }, args.description || 'router_dispatch'),
+                h('span', { className: 'dar-sub' }, routeLabel + (resultVal?.durationMs ? ' · ' + resultVal.durationMs + 'ms' : ''))),
+              h('div', { className: 'dar-row' },
+                resultVal?.worktreeDiff?.branch
+                  ? h('span', { className: 'dar-badge off' }, resultVal.worktreeDiff.branch)
+                  : null,
+                h('span', { className: 'dar-badge ' + (status === 'completed' ? 'ok' : (status === 'failed' ? 'warn' : 'off')) }, status))),
+            open && resultVal
+              ? h('pre', { className: 'dar-tv-pre' },
+                  resultVal.ok === false
+                    ? (resultVal.error || JSON.stringify(resultVal, null, 2))
+                    : (resultVal.output ? String(resultVal.output).slice(0, 2500) : JSON.stringify(resultVal, null, 2)))
+              : null)
         }
 
         ctx.effect(() => disposeLocale, 'dsh-agent-router: client locale')
@@ -794,8 +1230,18 @@ window.__ModuleLoader__.load({
               key: SLOT_KEY,
               locale: PACKAGE,
             }, RowConfigSection)),
+            ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+              name: 'tool.call.toolview',
+              key: 'router_dispatch',
+              locale: PACKAGE,
+            }, RouterDispatchToolView)),
           ]
           return () => {
+            disposed = true
+            if (typeof mountDisposer === 'function') {
+              void mountDisposer()
+              mountDisposer = null
+            }
             for (const dispose of disposers) dispose?.()
           }
         }, 'dsh-agent-router: plugin detail routing editor')

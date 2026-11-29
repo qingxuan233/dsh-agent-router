@@ -21,15 +21,20 @@ A zero-dependency [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-har
 - **Ecosystem Linkage (`dsh-cost-meter` & `dsh-context`)**:
   - Reads `dsh-cost-meter` local budget & 2x peak pricing state (without blocking on slow network queries) to apply budget-guard downgrades and optional peak-hour avoidance, and surfaces spend/budget/peak badges in the Plugin Detail UI.
   - Monitors parent context pressure (≥ 65% occupancy) to recommend offloading heavy subtasks into isolated subagents/CLIs, while native DSH dispatches appear live in `dsh-context`'s Fleet view.
+- **Native Profile Config, Async CLI Queue & Worktree Merge Loop (v1.3.0+)**:
+  - Exports a zero-dependency Standard Schema `Config` (`status: "schema"`) persisted via `configEditor` into the active profile's `cordis.patch.yml` (with legacy `state.json` migration).
+  - Supports `background: true` bounded async CLI queues with parent wakeup, a custom `router_dispatch` tool card, `inspect_worktree_diff` / `merge_worktree` workflows, and EWMA adaptive ranking.
 
 ## Tools
 
 | Tool | Purpose |
 |---|---|
-| `router_plan` | Classify task difficulty (T1–T4), preview candidate chain, and surface allowlist/cooldown diagnostics without executing. |
-| `router_dispatch` | Route & run a task on DSH or a local CLI with failover, optional escalation, and optional worktree isolation. |
+| `router_plan` | Classify task difficulty (T1–T4), preview candidate chain, EWMA adjustments, and allowlist/cooldown diagnostics without executing. |
+| `router_dispatch` | Route & run a task on DSH or a local CLI with failover, optional escalation, `background: true` async queue, and optional worktree isolation. |
 | `router_continue` | Continue an existing DSH subagent or CLI session by `run_id`. |
-| `router_status` | Inspect detected CLIs & default models, active cooldowns, run ledger, or clean up worktrees. |
+| `router_status` | Inspect CLIs, config, active background jobs (`active_jobs`/`cancel_run`), Worktree patch/merge (`inspect_worktree_diff`/`merge_worktree`/`cleanup_worktree`/`prune_worktrees`), or clear cooldowns. |
+
+See [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) for architecture notes and the roadmap for future milestones.
 
 ## Install
 

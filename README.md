@@ -29,6 +29,9 @@
 - **生态联动（`dsh-cost-meter` + `dsh-context`）**：
   - 若本机已安装 `dsh-cost-meter`，自动读取预算水位与 DeepSeek 峰谷 2× 计费状态：预算接近上限或超限时优先切换低成本/本地 CLI 路由，并支持开启峰时自动避让；插件详情页也会同步展示今日费用、预算进度与峰谷状态。
   - 联动主会话上下文占用率：当主窗口占用 ≥ 65% 时自动给出卸载提示，引导将重型探索/编码任务派给独立上下文的子智能体或 CLI，保护主对话不触发过早压缩；DSH 原生子智能体也自动出现在 `dsh-context` 的 Fleet 网络视图中。
+- **Profile 原生配置 + 异步 CLI 队列 + Worktree 闭环（v1.3.0+）**：
+  - 原生导出标准 `Config` Schema（`status: "schema"`），配置优先通过 DSH `configEditor` 同步至 Profile `cordis.patch.yml`，并支持从旧版 `state.json` 一键迁移。
+  - `router_dispatch` 支持 `background: true` 走有界并发异步队列，结束后自动唤醒主对话；提供 `router_dispatch` 自定义工具卡片、`inspect_worktree_diff` 冲突预检、`merge_worktree` 一键安全合入与 EWMA 自适应排序。
 
 ---
 
@@ -36,10 +39,12 @@
 
 | 工具 | 说明 |
 |---|---|
-| `router_plan` | 预览任务自动定级结果（T1–T4）、健康候选链以及被白名单/冷却拦截的提示，不实际执行。 |
-| `router_dispatch` | 按难度路由并执行任务，支持自动降级、失败升阶、会话保存与 Worktree 隔离。 |
+| `router_plan` | 预览任务自动定级结果（T1–T4）、置信度、健康候选链与 EWMA/预算调优说明，不实际执行。 |
+| `router_dispatch` | 按难度路由并执行任务，支持自动降级、失败升阶、`background: true` 异步队列、会话保存与 Worktree 隔离。 |
 | `router_continue` | 按 `run_id` 续接已有的 DSH 子智能体或本地 CLI 会话。 |
-| `router_status` | 查看本机 CLI 探测与默认模型、熔断冷却列表、调度账本统计或清理 Worktree。 |
+| `router_status` | 查看 CLI/配置/队列状态、活跃后台任务（`active_jobs`/`cancel_run`）、Worktree 审查与合入（`inspect_worktree_diff`/`merge_worktree`/`cleanup_worktree`/`prune_worktrees`）。 |
+
+> 完整架构设计与后续接力计划见 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)。
 
 ---
 
@@ -52,7 +57,7 @@
 dsh plugin --profile desktop add git+https://github.com/qingxuan233/dsh-agent-router.git
 
 # 或本地软链开发安装
-dsh plugin --profile desktop add link:D:/69559/Documents/deepseek-harness/default-workspace/dsh-agent-router
+dsh plugin --profile desktop add link:/path/to/dsh-agent-router
 ```
 
 > **重要提示**：如果此前曾安装过不带界面或从另一目录切换路径安装，DSH 会缓存插件清单（`dsh.client` 与 `./typert`）。**安装或切换来源后请彻底重启一次 DSH**，随后打开 **插件 → 已安装 → dsh-agent-router** 即可在描述下方看到配置面板。
@@ -82,10 +87,10 @@ dsh plugin --profile desktop add link:D:/69559/Documents/deepseek-harness/defaul
       T1:
         preferBackend: dsh
         dsh:
-          - { provider: open-design, model: deepseek-v4.1-flash-eco, reasoningEffort: low }
+          - { provider: deepseek-account, model: deepseek-chat }
       T3:
         cli:
-          - { backend: claude, model: gemini-4-hydrogen-tiered-high, effort: high }
+          - { backend: claude, model: opus, effort: high }
 ```
 
 > 若希望 DSH 原生 `subagent` 切换到多档模型，请确保同时在 profile 的 `subagent-model-selection-settings` 中把对应模型加入 `allowedModels`。

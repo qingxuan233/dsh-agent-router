@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
-import { apply } from '../index.js'
+import { Config as RouterConfig, apply, toLosslessJson } from '../index.js'
 import { isPeakWindowNow, readContextPressure, readCostMeterSnapshot } from '../lib/integrations.js'
 import { TYPERT } from '../lib/typert.host.js'
-import { classifyTask, mergeTierPolicies, nextEscalationTier } from '../lib/classifier.js'
+import { classifyTask, mergeTierPolicies, nextEscalationTier, recommendCatalogRoutes } from '../lib/classifier.js'
+import {
+  cleanupIsolatedWorktree,
+  createIsolatedWorktree,
+  inspectWorktreeDiff,
+  mergeIsolatedWorktree,
+  readWorktreePatch,
+} from '../lib/worktree.js'
 import {
   buildCliInvocation,
   discoverCliModels,
@@ -17,7 +25,8 @@ import {
   parseOpencodeOutput,
   resolveWindowsCmdShim,
 } from '../lib/cli-runners.js'
-import { RouterStore, routeKey } from '../lib/ledger.js'
+import { RouterStore, rankCandidatesWithMetrics, routeKey } from '../lib/ledger.js'
+import { CliTaskQueue } from '../lib/task-queue.js'
 
 test('classifyTask assigns T1-T4 accurately from task text and respects explicit overrides', () => {
   const t1 = classifyTask({ task: 'Search and summarize all markdown files in docs/' })
@@ -207,7 +216,7 @@ test('Cordis Host integration: registers 4 tools, plans routes, dispatches DSH s
             failFirstActivation = false
             throw new Error('simulated transient 503 on primary')
           }
-          return { name: 'agent-1' }
+          return { name: 'agent-1', childId: 'child-1' }
         },
         async sendMessage(_parent, targetId, content) {
           sentMessages.push({ targetId, content })
@@ -222,6 +231,7 @@ test('Cordis Host integration: registers 4 tools, plans routes, dispatches DSH s
     assert.ok(registered.has('router_dispatch'))
     assert.ok(registered.has('router_continue'))
     assert.ok(registered.has('router_status'))
+    assert.ok(Number.isFinite(sections[0].order))
     assert.ok(sections[0].text({}).includes('router_dispatch'))
 
     // Plan T1
@@ -304,7 +314,7 @@ test('Typert RPC live config updates take effect immediately without restart and
 
     apply(fakeCtx, { ledgerFile: join(dir, 'state.json'), preferBackend: 'dsh' })
 
-    assert.equal(TYPERT.invocations.length, 4)
+    assert.equal(TYPERT.invocations.length, 7)
     assert.equal(typertRegistered.length, 1)
     const rpc = provided.get('dsh-agent-router')
     assert.ok(rpc && rpc.typertRemote.namespace === 'dsh-agent-router')
@@ -381,15 +391,27 @@ test('client.js registers detail & row config slots and renders without errors',
     }
 
     mod.apply(clientCtx)
-    assert.equal(slots.length, 2)
+    assert.equal(slots.length, 3)
     assert.equal(slots[0].reg.name, 'plugins.bundle.config')
     assert.equal(slots[0].reg.key, 'dsh-agent-router')
     assert.equal(slots[1].reg.name, 'plugins.row.config')
     assert.equal(slots[1].reg.key, 'dsh-agent-router#agent-router')
+    assert.equal(slots[2].reg.name, 'tool.call.toolview')
+    assert.equal(slots[2].reg.key, 'router_dispatch')
 
-    assert.equal(slots[0].comp({ view: 'summary' }), null)
+    const summaryRendered = slots[0].comp({ view: 'summary' })
+    assert.ok(summaryRendered && summaryRendered.type)
     const rendered = slots[0].comp({ view: 'page' })
     assert.ok(rendered && rendered.type)
+
+    const tvRendered = slots[2].comp({
+      phase: 'result',
+      block: {
+        call: { args: { object: { description: 'Audit auth', tier: 'T4' } } },
+        value: { ok: true, mode: 'cli', tier: 'T4', backend: 'claude', model: 'opus', durationMs: 420, output: 'Clean.' },
+      },
+    })
+    assert.ok(tvRendered && tvRendered.type)
   } finally {
     globalThis.window = prevWindow
   }
@@ -555,4 +577,355 @@ test('dsh-cost-meter & dsh-context integrations drive peak/budget routing and co
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('toLosslessJson strips undefined/NaN/-0 and router_plan returns strictly lossless JSON', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-router-lossless-'))
+  try {
+    const cleaned = toLosslessJson({ a: 1, b: undefined, c: -0, d: Number.NaN, arr: [1, undefined, { x: undefined, y: 'ok' }] })
+    assert.deepEqual(cleaned, { a: 1, c: 0, d: null, arr: [1, null, { y: 'ok' }] })
+    assert.equal(Object.hasOwn(cleaned, 'b'), false)
+
+    const registered = new Map()
+    const fakeAgent = {
+      id: 'lead-lossless',
+      cwd: dir,
+      session: {
+        header: { cwd: dir },
+        requestHeader: () => ({ config: { provider: 'anthropic', model: 'claude-sonnet-4-6' } }),
+        snapshotEvents: () => [{
+          type: 'subagent/model-selection-policy',
+          data: {
+            allowedModels: [
+              { provider: 'anthropic', model: 'claude-haiku-4-5' },
+              { provider: 'anthropic', model: 'claude-sonnet-4-6' },
+            ],
+          },
+        }],
+      },
+    }
+    const fakeCtx = {
+      logger: { info() {}, warn() {} },
+      get: (name) => name === 'llm' ? {
+        listProviders: () => [{ id: 'anthropic' }],
+        listModels: async () => [{ id: 'claude-haiku-4-5' }, { id: 'claude-sonnet-4-6' }],
+      } : undefined,
+      tools: { register(def) { registered.set(def.name, def) }, get(n) { return registered.get(n) } },
+      systemPrompt: { section() {} },
+      agents: { get: () => undefined },
+      subagents: {},
+    }
+    apply(fakeCtx, { ledgerFile: join(dir, 'state.json') })
+
+    const plan = await registered.get('router_plan').execute(
+      { task: 'Search and summarize all config files' },
+      { agent: fakeAgent, signal: new AbortController().signal },
+    )
+    // Every property on every object must be non-undefined (DSH lossless JSON contract)
+    const walkCheck = (val) => {
+      assert.notEqual(val, undefined)
+      if (val && typeof val === 'object') {
+        for (const v of Object.values(val)) walkCheck(v)
+      }
+    }
+    walkCheck(plan)
+    // Dynamic catalog auto-synthesis should pick claude-haiku-4-5 for T1 on a non-open-design provider!
+    assert.equal(plan.candidates[0].key, 'dsh:anthropic/claude-haiku-4-5')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('subagent/end matches dispatched DSH run via childId and records completion & summary', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-router-subend-'))
+  try {
+    const registered = new Map()
+    const listeners = new Map()
+    const fakeAgent = {
+      id: 'lead-end',
+      cwd: dir,
+      session: {
+        header: { cwd: dir },
+        requestHeader: () => ({ config: { provider: 'deepseek-account', model: 'deepseek-chat' } }),
+        snapshotEvents: () => [],
+      },
+    }
+    const fakeCtx = {
+      logger: { info() {}, warn() {} },
+      get: (name) => name === 'llm' ? {
+        listProviders: () => [{ id: 'deepseek-account' }],
+        listModels: async () => [{ id: 'deepseek-chat' }],
+      } : undefined,
+      on(ev, fn) { listeners.set(ev, fn) },
+      tools: { register(def) { registered.set(def.name, def) }, get(n) { return registered.get(n) } },
+      systemPrompt: { section() {} },
+      agents: { get: () => undefined },
+      subagents: {
+        resolveMaxDepth: () => 2,
+        async startActivation() {
+          return { name: 'agent-9', childId: 'sess-child-uuid-9', result: Promise.resolve({ output: [], stopReason: 'completed' }) }
+        },
+      },
+    }
+    apply(fakeCtx, { ledgerFile: join(dir, 'state.json'), preferBackend: 'dsh' })
+
+    const disp = await registered.get('router_dispatch').execute(
+      { description: 'Summarize logs', prompt: 'Summarize logs', backend: 'dsh', tier: 'T1' },
+      { agent: fakeAgent, signal: new AbortController().signal },
+    )
+    assert.equal(disp.ok, true)
+    assert.equal(disp.childId, 'sess-child-uuid-9')
+
+    // DSH emits subagent/end with `id` (childId), without `name`
+    listeners.get('subagent/end')({
+      id: 'sess-child-uuid-9',
+      stopReason: 'completed',
+      lastAssistantMessage: [{ type: 'text', text: 'Done summarizing 12 log files.' }],
+    })
+
+    const runsRes = await registered.get('router_status').execute({ action: 'runs', limit: 5 })
+    assert.equal(runsRes.runs[0].status, 'completed')
+    assert.ok(runsRes.runs[0].summary.includes('Done summarizing'))
+    const overview = await registered.get('router_status').execute({ action: 'overview' })
+    assert.equal(overview.stats.succeeded, 1)
+    assert.equal(overview.stats.running, 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('discoverCliModels parses opencode.jsonc with comments & trailing commas, and buildCliInvocation hardens flags', () => {
+  const fakeHome = mkdtempSync(join(tmpdir(), 'dsh-router-home-'))
+  try {
+    const ocDir = join(fakeHome, '.config', 'opencode')
+    mkdirSync(ocDir, { recursive: true })
+    writeFileSync(join(ocDir, 'opencode.jsonc'), `{
+      // default model comment
+      "model": "custom/my-coder",
+      "provider": {
+        "custom": {
+          "models": {
+            "my-coder": { "name": "My Coder" }, /* block comment */
+            "my-fast": { "name": "My Fast" },
+          },
+        },
+      },
+    }`, 'utf8')
+
+    const prevOc = process.env.OPENCODE_CONFIG
+    delete process.env.OPENCODE_CONFIG
+    const prevXdg = process.env.XDG_CONFIG_HOME
+    delete process.env.XDG_CONFIG_HOME
+    try {
+      const discovered = discoverCliModels(fakeHome)
+      assert.equal(discovered.opencode.defaultModel, 'custom/my-coder')
+      assert.ok(discovered.opencode.models.includes('custom/my-fast'))
+    } finally {
+      if (prevOc !== undefined) process.env.OPENCODE_CONFIG = prevOc
+      if (prevXdg !== undefined) process.env.XDG_CONFIG_HOME = prevXdg
+    }
+
+    const ocReadOnly = buildCliInvocation({
+      backend: 'opencode',
+      prompt: '- leading dash prompt',
+      cwd: fakeHome,
+      permissionMode: 'read-only',
+    })
+    assert.ok(ocReadOnly.rawArgs.includes('--agent'))
+    assert.ok(ocReadOnly.rawArgs.includes('plan'))
+    assert.ok(ocReadOnly.rawArgs.includes('--'))
+
+    const claudeDash = buildCliInvocation({
+      backend: 'claude',
+      prompt: '- leading dash prompt',
+      cwd: fakeHome,
+    })
+    assert.equal(claudeDash.stdinText, '- leading dash prompt')
+  } finally {
+    rmSync(fakeHome, { recursive: true, force: true })
+  }
+})
+
+test('recommendCatalogRoutes selects appropriate models per tier and heterogeneous family for T4', () => {
+  const catalog = [
+    { id: 'openai', models: [{ id: 'gpt-4o-mini' }, { id: 'o3-pro' }] },
+    { id: 'anthropic', models: [{ id: 'claude-haiku' }, { id: 'claude-sonnet-4-6' }, { id: 'claude-opus-4-6' }] },
+  ]
+  const t1 = recommendCatalogRoutes(catalog, { tier: 'T1' })
+  assert.ok(['gpt-4o-mini', 'claude-haiku'].includes(t1[0].model))
+  const t4 = recommendCatalogRoutes(catalog, { tier: 'T4', parentRoute: { provider: 'openai', model: 'o3-pro' } })
+  assert.equal(t4[0].model, 'claude-opus-4-6')
+})
+
+test('createIsolatedWorktree + inspectWorktreeDiff tracks committed changes against baseCommit', async () => {
+  const repoDir = mkdtempSync(join(tmpdir(), 'dsh-router-wt-'))
+  try {
+    execFileSync('git', ['init'], { cwd: repoDir, stdio: 'ignore' })
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoDir, stdio: 'ignore' })
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: repoDir, stdio: 'ignore' })
+    writeFileSync(join(repoDir, 'a.txt'), 'hello\n', 'utf8')
+    execFileSync('git', ['add', '.'], { cwd: repoDir, stdio: 'ignore' })
+    execFileSync('git', ['commit', '-m', 'init'], { cwd: repoDir, stdio: 'ignore' })
+
+    const wt = await createIsolatedWorktree({ cwd: repoDir, runId: 'rt-wt-1' })
+    try {
+      writeFileSync(join(wt.worktreePath, 'a.txt'), 'hello world\n', 'utf8')
+      execFileSync('git', ['add', 'a.txt'], { cwd: wt.worktreePath, stdio: 'ignore' })
+      execFileSync('git', ['commit', '-m', 'agent change'], { cwd: wt.worktreePath, stdio: 'ignore' })
+
+      const diff = await inspectWorktreeDiff(wt)
+      assert.equal(diff.aheadCount, 1)
+      assert.ok(diff.diffStat.includes('a.txt'))
+
+      const fullPatch = await readWorktreePatch(wt)
+      assert.equal(fullPatch.aheadCount, 1)
+      assert.ok(fullPatch.files.includes('a.txt'))
+      assert.ok(fullPatch.patch.includes('+hello world'))
+
+      const merged = await mergeIsolatedWorktree(wt, { strategy: 'squash', commitMessage: 'squash agent change', cleanup: true })
+      assert.equal(merged.merged, true)
+      assert.equal(merged.cleaned, true)
+      assert.ok(merged.files.includes('a.txt'))
+    } finally {
+      await cleanupIsolatedWorktree({ ...wt, deleteBranch: true })
+    }
+  } finally {
+    rmSync(repoDir, { recursive: true, force: true })
+  }
+})
+
+test('Config Standard Schema, volatile updates, and configEditor persistence work seamlessly', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-router-cfg-'))
+  try {
+    assert.equal(RouterConfig[Symbol.for('schemastery')], true)
+    const validated = RouterConfig['~standard'].validate({
+      preferBackend: 'cli',
+      cooldownMs: 45000,
+      maxConcurrentCli: 5,
+      adaptiveRanking: true,
+    })
+    assert.ok(!validated.issues && validated.value)
+
+    const entry = { options: { id: 'agent-router', config: {} } }
+    const registered = new Map()
+    let providedRpc = null
+    const fakeCtx = {
+      logger: { info() {}, warn() {} },
+      fiber: { entry },
+      get: (name) => {
+        if (name === 'configEditor') {
+          return {
+            entries: () => [entry],
+            async edit(targetEntry, fn) {
+              assert.equal(targetEntry, entry)
+              entry.options.config = fn(entry.options.config, {})
+            },
+          }
+        }
+        return undefined
+      },
+      provide(name, svc) { if (name === 'dsh-agent-router') providedRpc = svc },
+      tools: { register(def) { registered.set(def.name, def) }, get(n) { return registered.get(n) } },
+      systemPrompt: { section() {} },
+      agents: { get: () => undefined },
+      subagents: {},
+    }
+
+    const parsedConfig = RouterConfig['~standard'].validate({ ledgerFile: join(dir, 'state.json') }).value
+    apply(fakeCtx, parsedConfig)
+
+    // Volatile ref update should sync immediately
+    parsedConfig.cooldownMs[Symbol.for('cosmokit.volatile.write')](90_000)
+    const statusBefore = await registered.get('router_status').execute({ action: 'config' })
+    assert.equal(statusBefore.configSource, 'default')
+    assert.equal(statusBefore.config.cooldownMs, 90_000)
+
+    // Saving via RPC should persist via configEditor into entry.options.config
+    const saved = await providedRpc.saveConfig({ config: { preferBackend: 'cli', cooldownMs: 60_000 } })
+    assert.equal(saved.ok, true)
+    assert.equal(saved.configSource, 'profile-patch')
+    assert.equal(entry.options.config.preferBackend, 'cli')
+
+    const statusAfter = await registered.get('router_status').execute({ action: 'config' })
+    assert.equal(statusAfter.configSource, 'profile-patch')
+    assert.equal(statusAfter.config.preferBackend, 'cli')
+
+    const reset = await providedRpc.resetConfig()
+    assert.equal(reset.ok, true)
+    assert.equal(reset.configSource, 'default')
+    assert.deepEqual(entry.options.config, {})
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('CliTaskQueue enforces bounded concurrency, cancellation, and parent disposal cleanup', async () => {
+  const queue = new CliTaskQueue({ maxConcurrent: 1 })
+  let active = 0
+  let maxSeen = 0
+  const events = []
+
+  const p1 = new Promise((resolve) => {
+    queue.enqueue({
+      runId: 'rt-q1',
+      parentSessionId: 'sess-p1',
+      description: 'Job 1',
+      tier: 'T2',
+      backend: 'codex',
+      execute: async ({ signal, updateProgress }) => {
+        active++
+        maxSeen = Math.max(maxSeen, active)
+        updateProgress('working')
+        await new Promise((r, rej) => {
+          const t = setTimeout(r, 40)
+          signal.addEventListener('abort', () => { clearTimeout(t); rej(new Error('aborted')) }, { once: true })
+        })
+        active--
+        return { ok: true }
+      },
+      onDone: (job) => { events.push(job.runId + ':' + job.status); resolve() },
+    })
+  })
+
+  const q2 = queue.enqueue({
+    runId: 'rt-q2',
+    parentSessionId: 'sess-p1',
+    description: 'Job 2',
+    tier: 'T2',
+    backend: 'codex',
+    execute: async () => ({ ok: true }),
+    onDone: (job) => events.push(job.runId + ':' + job.status),
+  })
+  assert.equal(q2.status, 'queued')
+
+  // Cancel queued job before slot frees
+  const cancelled = queue.cancel('rt-q2', 'test cancel')
+  assert.equal(cancelled.cancelled, true)
+  await p1
+  assert.equal(maxSeen, 1)
+  assert.ok(events.includes('rt-q2:cancelled'))
+  assert.ok(events.includes('rt-q1:completed'))
+  queue.dispose()
+})
+
+test('classifier distinguishes local vs architectural refactors and EWMA re-ranks candidates', () => {
+  const local = classifyTask({ task: 'Extract helper function in parser.js to simplify loop' })
+  assert.equal(local.tier, 'T2')
+  assert.ok(['high', 'medium', 'low'].includes(local.confidence))
+
+  const multiPath = classifyTask({
+    task: 'Refactor src/a.js, src/b.js, src/c.js, and src/d.js with cross-module migration plan',
+  })
+  assert.equal(multiPath.tier, 'T3')
+
+  const { candidates, adjustments } = rankCandidatesWithMetrics(
+    [{ key: 'dsh:a/slow' }, { key: 'dsh:a/fast' }],
+    {
+      'dsh:a/slow': { recentOutcomes: [false, false, true, false], ewmaLatencyMs: 60_000 },
+      'dsh:a/fast': { recentOutcomes: [true, true, true, true], ewmaLatencyMs: 2_500 },
+    },
+    { tier: 'T1', enabled: true },
+  )
+  assert.equal(candidates[0].key, 'dsh:a/fast')
+  assert.ok(adjustments.length >= 1)
 })

@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "多智能体难度路由器",
-    "description": "按任务难度（T1–T4）将工作路由到 DSH 原生子智能体或本机 CLI（Claude Code、Codex、Gemini、OpenCode），支持插件详情页可视化配表、熔断降级、失败升阶、会话续接与 Worktree 写隔离。",
-    "detail": "README.md"
+    "description": "按任务难度（T1–T4）将工作路由到 DSH 原生子智能体或本机 CLI（Claude Code、Codex、Gemini、OpenCode），支持 Profile 原生配置同步、插件详情页可视化配表、异步后台队列、EWMA 自适应排序、熔断降级、失败升阶、会话续接与 Worktree Diff/合入闭环。",
+    "detail": "docs/DETAIL.zh.md"
   }
 }

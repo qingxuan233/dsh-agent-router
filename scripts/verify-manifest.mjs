@@ -1,0 +1,93 @@
+/**
+ * Manifest, exports, locale, artwork, Typert RPC parity, and Config schema verifier
+ * for `dsh-agent-router`. Runs cleanly offline in CI and before `npm publish`.
+ */
+
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { Config as HostConfig } from '../index.js'
+import { TYPERT } from '../lib/typert.host.js'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const readJson = (rel) => JSON.parse(readFileSync(join(root, rel), 'utf8'))
+
+// 1. Validate package.json metadata & exports
+const pkg = readJson('package.json')
+assert.equal(pkg.name, 'dsh-agent-router')
+assert.equal(pkg.type, 'module')
+assert.ok(pkg.icon && existsSync(join(root, pkg.icon)), 'package.json icon file must exist')
+assert.ok(pkg.dsh?.bundle?.patch && existsSync(join(root, pkg.dsh.bundle.patch)), 'cordis.patch.yml must exist')
+assert.ok(pkg.dsh?.client?.platform === 'web', 'dsh.client.platform must be web')
+assert.ok(pkg.exports?.['.'], 'exports["."] required')
+assert.ok(pkg.exports?.['./client'], 'exports["./client"] required')
+assert.ok(pkg.exports?.['./typert'], 'exports["./typert"] required')
+assert.ok(pkg.exports?.['./package.json'], 'exports["./package.json"] required')
+assert.ok(pkg.exports?.['./icon'], 'exports["./icon"] required')
+assert.ok(pkg.dshhub?.schemaVersion === 1, 'dshhub.schemaVersion must be 1')
+
+// 2. Validate files array covers runtime & docs assets
+for (const reqFile of ['index.js', 'client.js', 'cordis.patch.yml', 'icon.svg', 'LICENSE']) {
+  assert.ok(existsSync(join(root, reqFile)), `Missing required file: ${reqFile}`)
+}
+
+// 3. Validate locale files & single-image DETAIL docs
+for (const loc of ['en', 'zh']) {
+  const data = readJson(`locale/${loc}.json`)
+  assert.ok(typeof data.meta?.title === 'string' && data.meta.title.length > 0, `locale/${loc}.json meta.title missing`)
+  assert.ok(typeof data.meta?.description === 'string' && data.meta.description.length > 0, `locale/${loc}.json meta.description missing`)
+  assert.ok(typeof data.meta?.detail === 'string', `locale/${loc}.json meta.detail missing`)
+  const detailPath = join(root, data.meta.detail)
+  assert.ok(existsSync(detailPath), `Missing detail file ${data.meta.detail}`)
+  const detailText = readFileSync(detailPath, 'utf8').trim()
+  const imgMatch = detailText.match(/^!\[[^\]]*\]\(([^)]+)\)$/)
+  assert.ok(imgMatch, `${data.meta.detail} must contain only a single Markdown image line`)
+  const imgPath = resolve(dirname(detailPath), imgMatch[1])
+  assert.ok(existsSync(imgPath), `Missing detail image ${imgMatch[1]}`)
+  assert.ok(statSync(imgPath).size < 5 * 1024 * 1024, `Detail image ${imgMatch[1]} exceeds 5 MiB limit`)
+}
+
+// 4. Validate icon.svg conforms to DSH 36x36 guidelines
+const iconSvg = readFileSync(join(root, 'icon.svg'), 'utf8')
+assert.ok(iconSvg.includes('viewBox="0 0 36 36"'), 'icon.svg should use viewBox="0 0 36 36"')
+assert.ok(!/<script|<foreignObject|<style/i.test(iconSvg), 'icon.svg must stay self-contained without script/style/foreignObject')
+
+// 5. Validate Config Standard Schema + Schemastery symbol
+assert.equal(HostConfig[Symbol.for('schemastery')], true, 'HostConfig must carry Symbol.for("schemastery")')
+assert.equal(HostConfig.type, 'object')
+const validRes = HostConfig['~standard'].validate({})
+assert.ok(!validRes.issues && validRes.value, 'HostConfig must accept empty config {}')
+const invalidRes = HostConfig['~standard'].validate({ cooldownMs: 5 })
+assert.ok(Array.isArray(invalidRes.issues) && invalidRes.issues.length > 0, 'HostConfig must reject invalid cooldownMs')
+
+// 6. Validate Typert host manifest matches client.js RPC endpoints
+const clientJs = readFileSync(join(root, 'client.js'), 'utf8')
+const hostMethods = TYPERT.invocations.map(i => i.method).sort()
+const clientMountMatch = clientJs.match(/descriptorsFor\(PACKAGE,\s*\[([^\]]+)\]/)
+assert.ok(clientMountMatch, 'client.js must pass endpoint list to descriptorsFor')
+const clientMethods = [...clientMountMatch[1].matchAll(/'([^']+)'/g)].map(m => m[1]).sort()
+assert.deepEqual(clientMethods, hostMethods, 'client.js RPC endpoints must match TYPERT.invocations')
+
+// 7. Syntax check all JS/MJS sources
+for (const file of [
+  'index.js',
+  'client.js',
+  'lib/classifier.js',
+  'lib/cli-runners.js',
+  'lib/config-schema.js',
+  'lib/integrations.js',
+  'lib/ledger.js',
+  'lib/task-queue.js',
+  'lib/typert.host.js',
+  'lib/worktree.js',
+  'scripts/verify-manifest.mjs',
+  'test/router.test.mjs',
+  'test/cli-integration.mjs',
+]) {
+  execFileSync(process.execPath, ['--check', join(root, file)], { stdio: 'inherit' })
+}
+
+console.log(`verify-manifest: OK (${pkg.name}@${pkg.version}, ${hostMethods.length} RPC endpoints, locales & assets verified)`)
