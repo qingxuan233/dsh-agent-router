@@ -14,6 +14,7 @@ import { classifyError, shouldEscalateAfter } from '../lib/error-classify.js'
 import { classifyTask, mergeTierPolicies, nextEscalationTier, recommendCatalogRoutes } from '../lib/classifier.js'
 import { selectCliCandidates } from '../lib/router/cli-select.js'
 import { buildDoctorReport } from '../lib/router/doctor.js'
+import { permissionModeForTier } from '../lib/router/tools.js'
 import { buildLegacyDoctorReport } from '../lib/diagnose-fallback.js'
 import { applyEcosystemPolicies } from '../lib/router/policy.js'
 import { isLocalProviderId, listLocalProviderIds, resolveLocalModelRoutes } from '../lib/router/local-models.js'
@@ -27,6 +28,7 @@ import {
   normalizeTierEntries,
   resolveTierRef,
   tierBand,
+  tierKeyForScoring,
   validateTierEntries,
 } from '../lib/tier-presets.js'
 import { buildMarketIndex } from '../scripts/generate-market-index.mjs'
@@ -1989,5 +1991,169 @@ test('v1 migration is stable across repeated startup migrations', () => {
   assert.equal(first.tiers.T4.role, 'review')
   assert.deepEqual(second, first)
   assert.deepEqual(again.tiers, first.tiers)
+})
+
+test('explicit null maxScore means unbounded while an omitted maxScore inherits', () => {
+  const custom = normalizeTierEntries({
+    quick: { name: '快速', role: 'normal', minScore: 0, maxScore: 2 },
+    deep: { name: '深度', role: 'normal', minScore: 2, maxScore: null },
+  }, { authoritative: true })
+  assert.equal(custom.tiers.deep.maxScore, null)
+  assert.deepEqual(validateTierEntries(custom.tiers), [])
+
+  // Default ids carry a skeleton bound; an explicit null must clear it.
+  const cleared = buildBaseConfig({
+    configVersion: CONFIG_VERSION,
+    tierLayout: 'custom',
+    tiers: {
+      T1: { name: '快速', role: 'normal', minScore: 0, maxScore: 2 },
+      T2: { name: '标准', role: 'normal', minScore: 2, maxScore: null },
+      T4: { name: '审查', role: 'review' },
+    },
+  })
+  assert.equal(cleared.tiers.T2.maxScore, null)
+
+  // Omitted (v1-style) maxScore still inherits the built-in bound.
+  const inherited = normalizeTierEntries({ T1: { name: '快速' } }, { authoritative: false })
+  assert.equal(inherited.tiers.T1.maxScore, 1.5)
+
+  // The compact preset's top tier is really unbounded after normalization.
+  const base = buildBaseConfig({})
+  const compact = normalizeTierEntries(
+    applyTierLayoutPreset(base.tiers, 'compact'),
+    { authoritative: true, baseTiers: base.tiers },
+  )
+  assert.equal(compact.tiers.T2.maxScore, null)
+  assert.deepEqual(compact.issues, [])
+})
+
+test('tierBand treats a single normal tier as balanced instead of light', () => {
+  const one = buildBaseConfig({
+    configVersion: CONFIG_VERSION,
+    tierLayout: 'custom',
+    tiers: {
+      all: { name: '全部', role: 'normal', minScore: 0, maxScore: null, dsh: [], cli: [] },
+      check: { name: '审查', role: 'review', dsh: [], cli: [] },
+    },
+  }).tiers
+  assert.equal(tierBand('all', one), 'standard')
+  assert.equal(tierKeyForScoring('all', one), 'T2')
+  assert.equal(tierBand('check', one), 'review')
+
+  const two = buildBaseConfig({
+    configVersion: CONFIG_VERSION,
+    tierLayout: 'custom',
+    tiers: {
+      T1: { name: '快速', role: 'normal', minScore: 0, maxScore: 2, dsh: [], cli: [] },
+      T3: { name: '深度', role: 'normal', minScore: 2, maxScore: null, dsh: [], cli: [] },
+    },
+  }).tiers
+  assert.equal(tierBand('T1', two), 'light')
+  assert.equal(tierBand('T3', two), 'heavy')
+})
+
+test('explicit review-tier classification reports a review score instead of the key index', () => {
+  const base = buildBaseConfig({})
+  const forced = classifyTask({ task: 'x', tier: 'T4', tiers: base.tiers })
+  assert.equal(forced.tier, 'T4')
+  assert.equal(forced.score, 4)
+})
+
+test('permission mode follows the tier actually executed during escalation', () => {
+  const tiers = buildBaseConfig({
+    configVersion: CONFIG_VERSION,
+    tierLayout: 'custom',
+    tiers: {
+      fast: { name: '快速', role: 'normal', minScore: 0, maxScore: 2, dsh: [], cli: [] },
+      audit: { name: '审查', role: 'review', dsh: [], cli: [] },
+    },
+  }).tiers
+  assert.equal(permissionModeForTier('fast', tiers), 'workspace-write')
+  assert.equal(permissionModeForTier('audit', tiers), 'read-only')
+  assert.equal(permissionModeForTier('audit', tiers, 'auto'), 'auto')
+})
+
+test('router_plan honors an explicit null escalation target', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-router-escalation-'))
+  try {
+    const registered = new Map()
+    const fakeCtx = {
+      logger: { info() {}, warn() {} },
+      get: () => undefined,
+      provide() {},
+      tools: { register(def) { registered.set(def.name, def) }, get(name) { return registered.get(name) } },
+      systemPrompt: { section() {} },
+      agents: { get: () => undefined },
+      subagents: {},
+    }
+    apply(fakeCtx, {
+      ledgerFile: join(dir, 'state.json'),
+      configVersion: CONFIG_VERSION,
+      tierLayout: 'custom',
+      tiers: {
+        fast: { name: '快速', role: 'normal', minScore: 0, maxScore: 2, escalateTo: null, dsh: [], cli: [] },
+        deep: { name: '深度', role: 'normal', minScore: 2, maxScore: null, escalateTo: null, dsh: [], cli: [] },
+        check: { name: '审查', role: 'review', dsh: [], cli: [] },
+      },
+    })
+    const fakeAgent = {
+      id: 'lead-escalation',
+      cwd: dir,
+      session: {
+        header: { cwd: dir },
+        requestHeader: () => ({ config: { provider: 'fixture', model: 'fixture-model' } }),
+        snapshotEvents: () => [],
+      },
+    }
+    const plan = await registered.get('router_plan').execute(
+      { task: 'anything', tier: 'deep' },
+      { agent: fakeAgent, signal: new AbortController().signal },
+    )
+    assert.equal(plan.classification.tier, 'deep')
+    assert.equal(plan.escalationTier, null)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('testPlan RPC classifies against the active custom tier map', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-router-testplan-'))
+  try {
+    const provided = new Map()
+    const fakeCtx = {
+      logger: { info() {}, warn() {} },
+      get: () => undefined,
+      provide(key, value) { provided.set(key, value) },
+      tools: { register() {}, get() {} },
+      systemPrompt: { section() {} },
+      agents: { get: () => undefined },
+      subagents: {},
+    }
+    apply(fakeCtx, {
+      ledgerFile: join(dir, 'state.json'),
+      configVersion: CONFIG_VERSION,
+      tierLayout: 'custom',
+      tiers: {
+        quick: { name: '快速', role: 'normal', minScore: 0, maxScore: 2, dsh: [], cli: [] },
+        deep: { name: '深度', role: 'normal', minScore: 2, maxScore: null, dsh: [], cli: [] },
+        check: { name: '审查', role: 'review', dsh: [], cli: [] },
+      },
+    })
+    const rpc = provided.get('dsh-agent-router')
+    const quick = await rpc.testPlan({ task: 'Search and summarize the docs folder' })
+    assert.equal(quick.classification.tier, 'quick')
+    assert.equal(quick.policyLabel, '快速')
+
+    const review = await rpc.testPlan({ task: 'Review the diff for security issues' })
+    assert.equal(review.classification.tier, 'check')
+    assert.equal(review.policyLabel, '审查')
+
+    // Tier names are resolved through the active map, not the default ids.
+    const forced = await rpc.testPlan({ task: 'x', tier: '深度' })
+    assert.equal(forced.classification.tier, 'deep')
+    assert.equal(forced.policyLabel, '深度')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
