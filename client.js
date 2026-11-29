@@ -912,6 +912,29 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * Compute the score range for a normal tier placed after the current highest
+     * normal tier. When that tier is unbounded it must be narrowed to make room;
+     * the returned `narrowLastTo` tells the caller which upper bound to write.
+     * The caller is responsible for inserting the new tier.
+     * @param {Record<string, any>} tiers
+     * @param {string|null} [excludeId] tier being moved to the top
+     * @returns {{ minScore: number, lastId: string|null, narrowLastTo: number|null }}
+     */
+    function nextTopRange(tiers, excludeId = null) {
+      const others = { ...(tiers && typeof tiers === 'object' ? tiers : {}) }
+      if (excludeId) delete others[excludeId]
+      const normals = sortedNormalTiers(others)
+      const lastId = normals[normals.length - 1]?.[0] || null
+      const last = lastId ? others[lastId] : null
+      if (!last) return { minScore: 0, lastId: null, narrowLastTo: null }
+      if (Number.isFinite(last.maxScore)) {
+        return { minScore: last.maxScore, lastId, narrowLastTo: null }
+      }
+      const minScore = round((Number(last.minScore) || 0) + 1)
+      return { minScore, lastId, narrowLastTo: minScore }
+    }
+
+    /**
      * Resolve a tier reference by id or display name (case-insensitive).
      * @param {unknown} ref
      * @param {Record<string, any>} tiers
@@ -1763,10 +1786,6 @@ window.__ModuleLoader__.load({
             return 'T' + index
           }
 
-          function roundTierScore(value) {
-            return Math.round(Number(value) * 100) / 100
-          }
-
           function handleAddTier() {
             if (!draft) return
             const name = newTier.name.trim()
@@ -1787,16 +1806,12 @@ window.__ModuleLoader__.load({
                   ? normals[Math.floor(normals.length / 2)]?.[0]
                   : normals[normals.length - 1]?.[0])
               const seed = (seedId && tiers[seedId]) || normals[normals.length - 1]?.[1] || null
-              const lastId = normals[normals.length - 1]?.[0] || null
-              const last = lastId ? tiers[lastId] : null
-              const minScore = review
-                ? null
-                : (last && Number.isFinite(last.maxScore)
-                  ? last.maxScore
-                  : (last ? roundTierScore((last.minScore || 0) + 1) : 0))
-              if (!review && last && !Number.isFinite(last.maxScore)) {
-                last.maxScore = minScore
+              const top = review ? { minScore: null, lastId: null, narrowLastTo: null } : nextTopRange(tiers)
+              if (top.narrowLastTo !== null) {
+                tiers[top.lastId].maxScore = top.narrowLastTo
               }
+              const minScore = top.minScore
+              const lastId = top.lastId
               tiers[id] = {
                 name,
                 description: '',
@@ -1844,6 +1859,34 @@ window.__ModuleLoader__.load({
               return next
             })
             if (activeTierId === id) setActiveTier('')
+            setError(null)
+          }
+
+          function handleToggleReview(checked) {
+            if (!draft || !activeTierId) return
+            setDraft((prev) => {
+              const next = cloneConfig(prev)
+              const tier = next.tiers?.[activeTierId]
+              if (!tier) return prev
+              if (checked) {
+                Object.assign(tier, { role: 'review', minScore: null, maxScore: null, escalateTo: null })
+              } else {
+                // A review tier has no score range. Give it the range after the
+                // current highest normal tier instead of [0, ∞), which would
+                // overlap every other tier and block saving.
+                const top = nextTopRange(next.tiers, activeTierId)
+                if (top.narrowLastTo !== null) next.tiers[top.lastId].maxScore = top.narrowLastTo
+                Object.assign(tier, {
+                  role: 'normal',
+                  minScore: top.minScore,
+                  maxScore: null,
+                  escalateTo: null,
+                })
+                if (top.lastId) next.tiers[top.lastId].escalateTo = activeTierId
+              }
+              next.tierLayout = 'custom'
+              return next
+            })
             setError(null)
           }
 
@@ -2376,16 +2419,7 @@ window.__ModuleLoader__.load({
                     h('input', {
                       type: 'checkbox',
                       checked: tierCfg.role === 'review',
-                      onChange: (e) => updateTier(activeTierId, (cur) => (
-                        e.target.checked
-                          ? { ...cur, role: 'review', minScore: null, maxScore: null, escalateTo: null }
-                          : {
-                              ...cur,
-                              role: 'normal',
-                              minScore: Number.isFinite(cur.minScore) ? cur.minScore : 0,
-                              maxScore: cur.maxScore === undefined ? null : cur.maxScore,
-                            }
-                      )),
+                      onChange: (e) => handleToggleReview(e.target.checked),
                     }),
                     t('tier_role_review_label'))),
                 h('div', { className: 'dar-row' },

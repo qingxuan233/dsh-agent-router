@@ -313,10 +313,6 @@
             return 'T' + index
           }
 
-          function roundTierScore(value) {
-            return Math.round(Number(value) * 100) / 100
-          }
-
           function handleAddTier() {
             if (!draft) return
             const name = newTier.name.trim()
@@ -337,16 +333,12 @@
                   ? normals[Math.floor(normals.length / 2)]?.[0]
                   : normals[normals.length - 1]?.[0])
               const seed = (seedId && tiers[seedId]) || normals[normals.length - 1]?.[1] || null
-              const lastId = normals[normals.length - 1]?.[0] || null
-              const last = lastId ? tiers[lastId] : null
-              const minScore = review
-                ? null
-                : (last && Number.isFinite(last.maxScore)
-                  ? last.maxScore
-                  : (last ? roundTierScore((last.minScore || 0) + 1) : 0))
-              if (!review && last && !Number.isFinite(last.maxScore)) {
-                last.maxScore = minScore
+              const top = review ? { minScore: null, lastId: null, narrowLastTo: null } : nextTopRange(tiers)
+              if (top.narrowLastTo !== null) {
+                tiers[top.lastId].maxScore = top.narrowLastTo
               }
+              const minScore = top.minScore
+              const lastId = top.lastId
               tiers[id] = {
                 name,
                 description: '',
@@ -394,6 +386,34 @@
               return next
             })
             if (activeTierId === id) setActiveTier('')
+            setError(null)
+          }
+
+          function handleToggleReview(checked) {
+            if (!draft || !activeTierId) return
+            setDraft((prev) => {
+              const next = cloneConfig(prev)
+              const tier = next.tiers?.[activeTierId]
+              if (!tier) return prev
+              if (checked) {
+                Object.assign(tier, { role: 'review', minScore: null, maxScore: null, escalateTo: null })
+              } else {
+                // A review tier has no score range. Give it the range after the
+                // current highest normal tier instead of [0, ∞), which would
+                // overlap every other tier and block saving.
+                const top = nextTopRange(next.tiers, activeTierId)
+                if (top.narrowLastTo !== null) next.tiers[top.lastId].maxScore = top.narrowLastTo
+                Object.assign(tier, {
+                  role: 'normal',
+                  minScore: top.minScore,
+                  maxScore: null,
+                  escalateTo: null,
+                })
+                if (top.lastId) next.tiers[top.lastId].escalateTo = activeTierId
+              }
+              next.tierLayout = 'custom'
+              return next
+            })
             setError(null)
           }
 
@@ -926,16 +946,7 @@
                     h('input', {
                       type: 'checkbox',
                       checked: tierCfg.role === 'review',
-                      onChange: (e) => updateTier(activeTierId, (cur) => (
-                        e.target.checked
-                          ? { ...cur, role: 'review', minScore: null, maxScore: null, escalateTo: null }
-                          : {
-                              ...cur,
-                              role: 'normal',
-                              minScore: Number.isFinite(cur.minScore) ? cur.minScore : 0,
-                              maxScore: cur.maxScore === undefined ? null : cur.maxScore,
-                            }
-                      )),
+                      onChange: (e) => handleToggleReview(e.target.checked),
                     }),
                     t('tier_role_review_label'))),
                 h('div', { className: 'dar-row' },

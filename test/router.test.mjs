@@ -25,6 +25,7 @@ import {
   TIER_LAYOUT_PRESETS,
   applyTierLayoutPreset,
   nextNormalTier,
+  nextTopRange,
   normalizeTierEntries,
   resolveTierRef,
   tierBand,
@@ -2210,5 +2211,27 @@ test('review intent yields to mutating action verbs', () => {
   // Negated mutations do not cancel review intent.
   const negated = classifyTask({ task: 'Review the diff, do not modify anything' })
   assert.equal(negated.domain, 'review')
+})
+
+test('nextTopRange gives a normal tier a valid range after the highest tier', () => {
+  const bounded = {
+    T1: { name: 'A', role: 'normal', minScore: 0, maxScore: 2 },
+    T2: { name: 'B', role: 'normal', minScore: 2, maxScore: 5 },
+    R: { name: '审查', role: 'review' },
+  }
+  assert.deepEqual(nextTopRange(bounded), { minScore: 5, lastId: 'T2', narrowLastTo: null })
+
+  const unbounded = { T1: { name: 'A', role: 'normal', minScore: 0, maxScore: null } }
+  assert.deepEqual(nextTopRange(unbounded), { minScore: 1, lastId: 'T1', narrowLastTo: 1 })
+
+  const reviewOnly = { R: { name: '审查', role: 'review' } }
+  assert.deepEqual(nextTopRange(reviewOnly), { minScore: 0, lastId: null, narrowLastTo: null })
+
+  // The tier being converted is excluded, so its own old range is not reused.
+  const converting = {
+    T1: { name: 'A', role: 'normal', minScore: 0, maxScore: null },
+    T4: { name: '审查', role: 'review' },
+  }
+  assert.deepEqual(nextTopRange(converting, 'T4'), { minScore: 1, lastId: 'T1', narrowLastTo: 1 })
 })
 
