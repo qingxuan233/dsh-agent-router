@@ -1,6 +1,6 @@
 {
   "name": "dsh-agent-router",
-  "version": "1.9.4",
+  "version": "1.9.5",
   "description": "Multi-agent orchestration and difficulty-based model router for DeepSeek Harness: route tasks by configurable difficulty tiers (default T1-T4) across native DSH subagents and local CLIs (Claude Code, Codex, Gemini, OpenCode, Antigravity) with capability-aware filtering, adaptive CLI selection, opt-in local models, health cooldowns, classified failover, live run status, feedback/eval, session lifecycle, config presets with portable import/export, metrics export, worktree locking, auto-escalation, async CLI queue, and Git worktree diff/merge isolation.",
   "license": "MIT",
   "author": "liwenzhi <695598532@qq.com>",
@@ -29,6 +29,7 @@
     "client.js",
     "lib/**/*.js",
     "scripts/profile-maintenance.mjs",
+    "scripts/doctor-install.mjs",
     "cordis.patch.yml",
     "locale/*.json",
     "docs/*",
@@ -63,6 +64,7 @@
     "smoke:dsh": "node scripts/smoke-dsh.mjs",
     "profile:check": "node scripts/profile-maintenance.mjs check",
     "profile:repair": "node scripts/profile-maintenance.mjs repair",
+    "doctor:install": "node scripts/doctor-install.mjs",
     "profile:install": "node scripts/profile-maintenance.mjs install",
     "profile:uninstall": "node scripts/profile-maintenance.mjs uninstall",
     "eval:routing": "node scripts/eval-routing.mjs",

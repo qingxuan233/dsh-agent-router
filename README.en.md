@@ -252,6 +252,16 @@ Click **Run diagnostics** in the Plugin Detail page, or ask the agent to call:
 
 `router_status` checks the DSH `ctx.llm` catalog, `subagent-model-selection`, local CLIs, CLI selection mode, local models, `ctx.jobs`, `dsh-cost-meter`, the ledger, and the background queue, with actionable hints.
 
+Install-layer problems (missing packaged files, exports pointing at absent files, an unpublished bundle patch) are diagnosable without starting DSH:
+
+```bash
+node node_modules/dsh-agent-router/scripts/doctor-install.mjs            # human-readable
+node node_modules/dsh-agent-router/scripts/doctor-install.mjs --json     # machine-readable, exit code 1 on errors
+node node_modules/dsh-agent-router/scripts/doctor-install.mjs --profile desktop  # include mount state
+```
+
+`--package <dir>` checks any extracted or installed copy; the doctor only reads the manifest and file existence — it never loads the plugin or touches the network.
+
 | Symptom | Checklist |
 |---|---|
 | Blank settings page / `service unavailable` | Fully restart DSH after upgrading; confirm the plugin is enabled; run diagnostics to verify RPC mounting. |

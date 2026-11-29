@@ -252,6 +252,16 @@ node node_modules/dsh-agent-router/scripts/profile-maintenance.mjs install --pro
 
 `router_status` 会逐项检查：DSH `ctx.llm` 目录、`subagent-model-selection` 开关、本机 CLI、CLI 选择模式、本地模型、`ctx.jobs`、`dsh-cost-meter`、账本与后台队列，并给出可操作建议。
 
+安装层问题（包内容缺失、exports 指向不存在的文件、bundle patch 未随包发布）不需要启动 DSH 即可排查：
+
+```bash
+node node_modules/dsh-agent-router/scripts/doctor-install.mjs            # 人类可读
+node node_modules/dsh-agent-router/scripts/doctor-install.mjs --json     # 机器可读，出错时退出码 1
+node node_modules/dsh-agent-router/scripts/doctor-install.mjs --profile desktop  # 附带挂载状态
+```
+
+`--package <dir>` 可检查任意已解压/已安装的副本；doctor 只读 manifest 与文件存在性，不加载插件、不联网。
+
 | 现象 | 排查 |
 |---|---|
 | 设置页空白 / `service unavailable` | 更新后完整重启 DSH；确认插件已启用；运行诊断查看 RPC 是否挂载。 |

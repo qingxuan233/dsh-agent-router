@@ -93,7 +93,7 @@ const tarball = pack[0]
 assert.ok(tarball.filename.includes(pkg.version), `tarball filename must include ${pkg.version}`)
 assert.ok(tarball.size > 0 && tarball.size <= TARBALL_LIMIT, `tarball size out of range: ${tarball.size}`)
 const packed = new Set(tarball.files.map(file => file.path.replace(/\\/g, '/')))
-const packagedScripts = new Set(['scripts/profile-maintenance.mjs'])
+const packagedScripts = new Set(['scripts/profile-maintenance.mjs', 'scripts/doctor-install.mjs'])
 
 for (const required of [
   'index.js',

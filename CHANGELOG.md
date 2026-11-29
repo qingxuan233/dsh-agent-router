@@ -8,6 +8,22 @@ Releases before `1.7.0` are documented in the git history.
 
 ## [Unreleased]
 
+## [1.9.5] - 2026-11-29
+
+### Added
+
+- Runs now carry an `attemptId` lease. Background queue updates and completions
+  are applied only while the lease is current, so a late CLI result cannot
+  overwrite a newer `router_continue` or a rotated attempt. Superseded results
+  are dropped instead of notifying the parent with stale data.
+- `scripts/doctor-install.mjs` (`npm run doctor:install`) verifies the published
+  manifest without loading DSH: identity, version, exports targets, required
+  files, `files` whitelist, bundle patch, client platform, and engines. It
+  supports `--json`, `--package <dir>`, and `--profile <name>` (adds mount
+  state) and exits non-zero on errors.
+- Regression test hashes the router system-prompt section and tool descriptors
+  across repeated reads and routing calls to catch prompt-prefix drift.
+
 ## [1.9.4] - 2026-11-29
 
 ### Added

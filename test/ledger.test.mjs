@@ -73,6 +73,42 @@ test('non-object ledger payload is quarantined', (t) => {
   assert.ok(warnings.some((line) => line.includes('quarantined corrupt ledger')))
 })
 
+test('fenced upserts ignore late results from a superseded attempt', (t) => {
+  const dir = makeDir(t)
+  const filePath = join(dir, 'state.json')
+  const store = new RouterStore({ filePath })
+  store.upsertRun({ runId: 'rt-lease', status: 'queued', attemptId: 'attempt-a' })
+
+  const applied = store.upsertRunIfCurrent({ runId: 'rt-lease', status: 'completed', summary: 'new' }, 'attempt-a')
+  assert.equal(applied.applied, true)
+  assert.equal(store.findRun('rt-lease').status, 'completed')
+
+  const stale = store.upsertRunIfCurrent({ runId: 'rt-lease', status: 'failed', error: 'late' }, 'attempt-b')
+  assert.equal(stale.applied, false)
+  assert.equal(stale.stale, true)
+  assert.equal(store.findRun('rt-lease').status, 'completed')
+  assert.equal(store.findRun('rt-lease').error, undefined)
+})
+
+test('rotateAttempt invalidates in-flight updates from the previous lease', (t) => {
+  const dir = makeDir(t)
+  const filePath = join(dir, 'state.json')
+  const store = new RouterStore({ filePath })
+  store.upsertRun({ runId: 'rt-rotate', status: 'queued', attemptId: 'attempt-old' })
+
+  const next = store.rotateAttempt('rt-rotate')
+  assert.ok(next && next !== 'attempt-old')
+
+  const late = store.upsertRunIfCurrent({ runId: 'rt-rotate', status: 'completed' }, 'attempt-old')
+  assert.equal(late.stale, true)
+  assert.equal(store.findRun('rt-rotate').status, 'queued')
+
+  const owned = store.upsertRunIfCurrent({ runId: 'rt-rotate', status: 'completed' }, next)
+  assert.equal(owned.applied, true)
+  assert.equal(store.findRun('rt-rotate').status, 'completed')
+  assert.equal(store.rotateAttempt('missing-run'), undefined)
+})
+
 test('save writes atomically and leaves no temp files behind', (t) => {
   const dir = makeDir(t)
   const filePath = join(dir, 'state.json')
