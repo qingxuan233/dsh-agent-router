@@ -8,6 +8,20 @@ Releases before `1.7.0` are documented in the git history.
 
 ## [Unreleased]
 
+## [1.9.2] - 2026-11-29
+
+### Fixed
+
+- Release workflow: drop `registry-url` from `actions/setup-node`. It wrote an
+  `.npmrc` entry with an unresolved `${NODE_AUTH_TOKEN}` placeholder, which
+  breaks npm Trusted Publishing because OIDC supplies no such token. Auth still
+  comes from GitHub OIDC, and `npm publish --provenance` is unchanged.
+
+### Notes
+
+- 1.9.1 was tagged but its release run failed at the publish step, so 1.9.1 was
+  never published. 1.9.2 supersedes it.
+
 ## [1.9.1] - 2026-11-29
 
 ### Changed

@@ -1,6 +1,6 @@
 {
   "name": "dsh-agent-router",
-  "version": "1.9.1",
+  "version": "1.9.2",
   "description": "Multi-agent orchestration and difficulty-based model router for DeepSeek Harness: route tasks by configurable difficulty tiers (default T1-T4) across native DSH subagents and local CLIs (Claude Code, Codex, Gemini, OpenCode, Antigravity) with capability-aware filtering, adaptive CLI selection, opt-in local models, health cooldowns, classified failover, live run status, feedback/eval, session lifecycle, config presets with portable import/export, metrics export, worktree locking, auto-escalation, async CLI queue, and Git worktree diff/merge isolation.",
   "license": "MIT",
   "author": "liwenzhi <695598532@qq.com>",
