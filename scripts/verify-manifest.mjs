@@ -5,12 +5,13 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { Config as HostConfig } from '../index.js'
 import { TYPERT } from '../lib/typert.host.js'
+import { renderClient } from './build-client.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const readJson = (rel) => JSON.parse(readFileSync(join(root, rel), 'utf8'))
@@ -27,7 +28,7 @@ assert.ok(pkg.exports?.['./client'], 'exports["./client"] required')
 assert.ok(pkg.exports?.['./typert'], 'exports["./typert"] required')
 assert.ok(pkg.exports?.['./package.json'], 'exports["./package.json"] required')
 assert.ok(pkg.exports?.['./icon'], 'exports["./icon"] required')
-assert.ok(pkg.dshhub?.schemaVersion === 1, 'dshhub.schemaVersion must be 1')
+assert.ok(pkg.dshhub?.schemaVersion === 1, 'dshhub.schemaVersion must be 1 (private registry metadata; DSH does not consume dshhub)')
 
 // 2. Validate files array covers runtime & docs assets
 for (const reqFile of ['index.js', 'client.js', 'cordis.patch.yml', 'icon.svg', 'LICENSE']) {
@@ -65,6 +66,11 @@ assert.ok(Array.isArray(invalidRes.issues) && invalidRes.issues.length > 0, 'Hos
 
 // 6. Validate Typert host manifest matches client.js RPC endpoints
 const clientJs = readFileSync(join(root, 'client.js'), 'utf8')
+assert.equal(
+  clientJs.replace(/\r\n/g, '\n'),
+  renderClient().replace(/\r\n/g, '\n'),
+  'client.js is out of date; run `npm run build:client`',
+)
 const hostMethods = TYPERT.invocations.map(i => i.method).sort()
 const clientMountMatch = clientJs.match(/descriptorsFor\(PACKAGE,\s*\[([^\]]+)\]/)
 assert.ok(clientMountMatch, 'client.js must pass endpoint list to descriptorsFor')
@@ -72,17 +78,16 @@ const clientMethods = [...clientMountMatch[1].matchAll(/'([^']+)'/g)].map(m => m
 assert.deepEqual(clientMethods, hostMethods, 'client.js RPC endpoints must match TYPERT.invocations')
 
 // 7. Syntax check all JS/MJS sources
+const libFiles = readdirSync(join(root, 'lib'), { recursive: true })
+  .map((entry) => String(entry))
+  .filter((entry) => entry.endsWith('.js'))
+  .map((entry) => join('lib', entry))
 for (const file of [
   'index.js',
   'client.js',
-  'lib/classifier.js',
-  'lib/cli-runners.js',
-  'lib/config-schema.js',
-  'lib/integrations.js',
-  'lib/ledger.js',
-  'lib/task-queue.js',
-  'lib/typert.host.js',
-  'lib/worktree.js',
+  ...libFiles,
+  'scripts/build-client.mjs',
+  'scripts/smoke-dsh.mjs',
   'scripts/verify-manifest.mjs',
   'test/router.test.mjs',
   'test/cli-integration.mjs',

@@ -44,10 +44,17 @@ dsh plugin --profile desktop add git+https://github.com/qingxuan233/dsh-agent-ro
 
 Restart DSH once after installing or changing package paths so DSH loads the client bundle and Typert RPC manifest.
 
+> **Manifest note**: the `dshhub` block in `package.json` is private registry metadata for this repository; DSH itself does not consume it. The official DSH plugin market uses a standalone `index.json` (`format: 1`). The `dshhub` checks in `npm run verify` only enforce this repository's internal consistency.
+>
+> **Runtime requirement**: like DSH itself, this plugin requires Node.js `>=24.9.0`.
+
 ## Test
 
 ```bash
 node --test --test-isolation=none test/router.test.mjs
+
+# Real DSH load smoke test (skipped automatically when dsh is not installed)
+npm run smoke:dsh
 ```
 
 ## License

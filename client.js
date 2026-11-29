@@ -305,6 +305,65 @@ window.__ModuleLoader__.load({
       return t('prefer_named', { name: val })
     }
 
+    /**
+     * Model suitability scoring shared by the Host router and the Browser auto-match UI.
+     * Pure functions only, so the client build can inline this module verbatim.
+     * @module dsh-agent-router/lib/model-score
+     */
+
+    /**
+     * Classify a model ID into a coarse family for heterogeneity checks.
+     * @param {string} modelId
+     */
+    function modelFamilyOf(modelId) {
+      const m = String(modelId || '').toLowerCase()
+      if (m.includes('deepseek')) return 'deepseek'
+      if (m.includes('claude')) return 'claude'
+      if (m.includes('gemini')) return 'gemini'
+      if (m.includes('gpt') || m.includes('codex') || /^o[134]/.test(m)) return 'openai'
+      if (m.includes('kimi') || m.includes('moonshot')) return 'moonshot'
+      if (m.includes('glm')) return 'zhipu'
+      if (m.includes('qwen')) return 'qwen'
+      if (m.includes('mimo')) return 'mimo'
+      return m.split(/[-_/]/)[0] || 'other'
+    }
+
+    /**
+     * Score a live DSH model ID for suitability in tier T1-T4.
+     * Enables zero-config out-of-the-box routing on any user's `ctx.llm` catalog.
+     * @param {string} modelId
+     * @param {'T1'|'T2'|'T3'|'T4'} tier
+     * @param {string|null} [parentModel]
+     */
+    function scoreModelForTier(modelId, tier, parentModel = null) {
+      const m = String(modelId || '').toLowerCase()
+      if (/image|tts|whisper|embedding|moderation/.test(m)) return -100
+      const isLight = /flash|eco|mini|lite|nano|haiku|fast|small|low\b/.test(m)
+      const isCoding = /code|coder|codex|sonnet|chat|medium|dev/.test(m)
+      const isHeavy = /pro\b|opus|reasoner|thinking|xhigh|high\b|max\b|r1\b|o3\b|orchestrator|hydrogen/.test(m)
+      let score = 0
+      if (tier === 'T1') {
+        if (isLight) score += 30
+        if (/eco|lite|mini|haiku|low\b/.test(m)) score += 10
+        if (m === 'deepseek-chat') score += 20
+        if (isHeavy) score -= 25
+      } else if (tier === 'T2') {
+        if (isCoding) score += 25
+        if (isLight && !/lite|nano|low\b/.test(m)) score += 10
+        if (m === 'deepseek-chat') score += 20
+        if (/xhigh|opus/.test(m)) score -= 10
+      } else if (tier === 'T3') {
+        if (isHeavy) score += 30
+        if (isLight && !/high/.test(m)) score -= 20
+      } else if (tier === 'T4') {
+        if (isHeavy) score += 25
+        if (isCoding) score += 10
+        if (parentModel && modelFamilyOf(modelId) !== modelFamilyOf(parentModel)) score += 20
+        if (isLight && !/high/.test(m)) score -= 15
+      }
+      return score
+    }
+
     return {
       inject: ['slots', 'locale'],
       apply(ctx) {
@@ -352,31 +411,6 @@ window.__ModuleLoader__.load({
           return unwrapRemoteResult(await ns[method](args))
         }
 
-        function scoreModelClient(modelId, tier) {
-          const m = String(modelId || '').toLowerCase()
-          if (/image|tts|whisper|embedding|moderation/.test(m)) return -100
-          const isLight = /flash|eco|mini|lite|nano|haiku|fast|small|low\b/.test(m)
-          const isCoding = /code|coder|codex|sonnet|chat|medium|dev/.test(m)
-          const isHeavy = /pro\b|opus|reasoner|thinking|xhigh|high\b|max\b|r1\b|o3\b|orchestrator|hydrogen/.test(m)
-          let s = 0
-          if (tier === 'T1') {
-            if (isLight) s += 30
-            if (/eco|lite|mini|haiku|low\b/.test(m)) s += 10
-            if (m === 'deepseek-chat') s += 20
-            if (isHeavy) s -= 25
-          } else if (tier === 'T2') {
-            if (isCoding) s += 25
-            if (isLight && !/lite|nano|low\b/.test(m)) s += 10
-            if (m === 'deepseek-chat') s += 20
-            if (/xhigh|opus/.test(m)) s -= 10
-          } else if (tier === 'T3' || tier === 'T4') {
-            if (isHeavy) s += 30
-            if (tier === 'T4' && isCoding) s += 10
-            if (isLight && !/high/.test(m)) s -= 20
-          }
-          return s
-        }
-
         function buildSmartDraftFromLive(baseDraft, state) {
           const next = cloneConfig(baseDraft)
           const catalog = Array.isArray(state?.catalog) ? state.catalog : []
@@ -387,7 +421,7 @@ window.__ModuleLoader__.load({
             const scored = []
             for (const p of catalog) {
               for (const m of p.models || []) {
-                const s = scoreModelClient(m.id, tier)
+                const s = scoreModelForTier(m.id, tier)
                 if (s > -50) scored.push({ provider: p.id, model: m.id, score: s })
               }
             }
@@ -410,7 +444,7 @@ window.__ModuleLoader__.load({
               let pickedModel = ''
               if (avail.length > 0) {
                 const ranked = avail
-                  .map((mid) => ({ mid, score: scoreModelClient(mid, tier) }))
+                  .map((mid) => ({ mid, score: scoreModelForTier(mid, tier) }))
                   .sort((a, b2) => b2.score - a.score)
                 pickedModel = ranked[0]?.mid || ''
               }
@@ -1245,6 +1279,7 @@ window.__ModuleLoader__.load({
             for (const dispose of disposers) dispose?.()
           }
         }, 'dsh-agent-router: plugin detail routing editor')
+
       },
     }
   },

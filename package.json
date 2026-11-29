@@ -27,7 +27,7 @@
   "files": [
     "index.js",
     "client.js",
-    "lib/*.js",
+    "lib/**/*.js",
     "cordis.patch.yml",
     "locale/*.json",
     "docs/*",
@@ -51,8 +51,10 @@
     "opencode"
   ],
   "scripts": {
+    "build:client": "node scripts/build-client.mjs",
     "test": "node --test --test-isolation=none test/router.test.mjs",
     "test:cli-smoke": "node --test --test-isolation=none test/cli-integration.mjs",
+    "smoke:dsh": "node scripts/smoke-dsh.mjs",
     "verify": "node scripts/verify-manifest.mjs",
     "prepublishOnly": "npm run verify && npm test"
   },
@@ -64,6 +66,8 @@
       "platform": "web",
       "immediately": true,
       "inject": [
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-tool",
         "@deepseek-ai/dsh-client-ui-plugin-manager",
         "@deepseek-ai/dsh-api-remotes",
         "@deepseek-ai/dsh-client-locale"
@@ -105,7 +109,7 @@
   },
   "engines": {
     "dsh": ">=0.2.2-rc.1 <0.3.0-0",
-    "node": ">=20"
+    "node": ">=24.9.0"
   },
   "repository": {
     "type": "git",

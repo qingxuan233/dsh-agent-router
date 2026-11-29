@@ -1,0 +1,737 @@
+        function BundleConfigSection(props) {
+          if (props?.view === 'summary') {
+            return h(RouterSummary, null)
+          }
+          return h(RouterEditor, null)
+        }
+
+        function RouterSummary() {
+          const [summary, setSummary] = useState(null)
+          useEffect(() => {
+            let alive = true
+            callRemote('getState', {}).then((data) => {
+              if (!alive || !data) return
+              const clis = Object.values(data.localClis || {}).filter((x) => x?.installed).length
+              setSummary(t('summary_line', {
+                prefer: data.config?.preferBackend || 'auto',
+                clis,
+                totalClis: CLI_BACKENDS.length,
+                total: data.stats?.total || 0,
+              }))
+            }).catch(() => {})
+            return () => { alive = false }
+          }, [])
+          return summary ? h('span', { style: { fontSize: '12px', color: 'var(--dsw-alias-label-secondary)' } }, summary) : null
+        }
+
+        function RouterEditor() {
+          const [state, setState] = useState(null)
+          const [draft, setDraft] = useState(null)
+          const [loading, setLoading] = useState(true)
+          const [saving, setSaving] = useState(false)
+          const [error, setError] = useState(null)
+          const [notice, setNotice] = useState(null)
+          const [activeTier, setActiveTier] = useState('T1')
+
+          // Add-form temporary states
+          const [newDsh, setNewDsh] = useState({ provider: '', model: '', reasoningEffort: '', note: '' })
+          const [newCli, setNewCli] = useState({ backend: 'claude', model: '', effort: '', note: '' })
+          const [testTask, setTestTask] = useState('')
+          const [testing, setTesting] = useState(false)
+          const [testResult, setTestResult] = useState(null)
+          const [showRuns, setShowRuns] = useState(false)
+
+          async function loadState(preserveDraft = false) {
+            setLoading(true)
+            setError(null)
+            try {
+              const data = await callRemote('getState', {})
+              setState(data)
+              if (!preserveDraft) setDraft(cloneConfig(data.config))
+            } catch (err) {
+              setError(t('load_error', { error: describe(err) }))
+            } finally {
+              setLoading(false)
+            }
+          }
+
+          useEffect(() => {
+            void loadState(false)
+          }, [])
+
+          const dirty = state && draft && JSON.stringify(state.config) !== JSON.stringify(draft)
+
+          function updateTier(tier, updater) {
+            setNotice(null)
+            setDraft((prev) => {
+              const next = cloneConfig(prev)
+              next.tiers[tier] = updater(next.tiers[tier])
+              return next
+            })
+          }
+
+          function moveItem(list, idx, delta) {
+            const target = idx + delta
+            if (target < 0 || target >= list.length) return list
+            const copy = list.slice()
+            const [item] = copy.splice(idx, 1)
+            copy.splice(target, 0, item)
+            return copy
+          }
+
+          async function handleSave() {
+            if (!draft) return
+            setSaving(true)
+            setError(null)
+            setNotice(null)
+            try {
+              const res = await callRemote('saveConfig', { config: draft })
+              setState((prev) => ({ ...prev, config: res.config, hasCustomOverride: true }))
+              setDraft(cloneConfig(res.config))
+              setNotice(t('saved_ok', { at: new Date().toLocaleTimeString() }))
+            } catch (err) {
+              setError(t('save_err', { error: describe(err) }))
+            } finally {
+              setSaving(false)
+            }
+          }
+
+          async function handleResetDefaults() {
+            setSaving(true)
+            setError(null)
+            setNotice(null)
+            try {
+              const res = await callRemote('resetConfig', {})
+              setState((prev) => ({ ...prev, config: res.config, hasCustomOverride: false }))
+              setDraft(cloneConfig(res.config))
+              setNotice(t('reset_ok', { at: new Date().toLocaleTimeString() }))
+            } catch (err) {
+              setError(t('save_err', { error: describe(err) }))
+            } finally {
+              setSaving(false)
+            }
+          }
+
+          async function handleClearCooldowns() {
+            try {
+              await callRemote('clearCooldowns', {})
+              await loadState(true)
+            } catch (err) {
+              setError(describe(err))
+            }
+          }
+
+          async function handleCancelRun(runId) {
+            try {
+              await callRemote('cancelRun', { runId })
+              setNotice(t('job_cancelled', { runId }))
+              await loadState(true)
+            } catch (err) {
+              setError(describe(err))
+            }
+          }
+
+          async function handleImportLegacy() {
+            setSaving(true)
+            setError(null)
+            try {
+              const res = await callRemote('importLegacyConfig', {})
+              if (res?.ok) {
+                setNotice(t('import_legacy_ok'))
+                await loadState(false)
+              }
+            } catch (err) {
+              setError(describe(err))
+            } finally {
+              setSaving(false)
+            }
+          }
+
+          async function handleTestPlan() {
+            if (!testTask.trim()) return
+            setTesting(true)
+            setError(null)
+            try {
+              const res = await callRemote('testPlan', { task: testTask.trim() })
+              setTestResult(res)
+            } catch (err) {
+              setError(describe(err))
+            } finally {
+              setTesting(false)
+            }
+          }
+
+          if (loading && !state) {
+            return h('div', { className: 'dar-wrap' },
+              h('style', null, CSS),
+              h('div', { className: 'dar-card' }, h('p', { className: 'dar-sub' }, t('loading'))))
+          }
+
+          if (error && !state) {
+            return h('div', { className: 'dar-wrap' },
+              h('style', null, CSS),
+              h('div', { className: 'dar-card' },
+                h('div', { className: 'dar-head' },
+                  h('h3', { className: 'dar-title' }, t('section_title')),
+                  h('button', { type: 'button', className: 'dar-btn small', onClick: () => void loadState(false) }, t('refresh'))),
+                h('p', { className: 'dar-msg-err' }, error)))
+          }
+
+          const tierCfg = draft?.tiers?.[activeTier] || { dsh: [], cli: [], preferBackend: 'auto', escalateTo: null }
+          const catalog = Array.isArray(state?.catalog) ? state.catalog : []
+          const clis = state?.localClis || {}
+          const cliModels = state?.cliModels || {}
+          const cooldowns = Array.isArray(state?.cooldowns) ? state.cooldowns : []
+          const stats = state?.stats || { total: 0, succeeded: 0, running: 0, failed: 0, escalated: 0 }
+          const recentRuns = Array.isArray(state?.recentRuns) ? state.recentRuns : []
+          const activeJobs = Array.isArray(state?.activeJobs) ? state.activeJobs : []
+          const subSel = state?.subagentModelSelection || { available: false, enabled: false, allowedModels: [] }
+          const configSource = state?.configSource || (state?.hasCustomOverride ? 'legacy-state' : 'default')
+          const sourceLabel = configSource === 'profile-patch'
+            ? t('config_src_profile')
+            : (configSource === 'legacy-state' ? t('config_src_legacy') : t('config_src_default'))
+
+          const catalogLookup = new Map()
+          const catalogOptions = []
+          for (const p of catalog) {
+            const mset = new Set()
+            for (const m of p.models || []) {
+              mset.add(m.id)
+              catalogOptions.push({
+                key: p.id + '/' + m.id,
+                provider: p.id,
+                model: m.id,
+                efforts: m.efforts || [],
+              })
+            }
+            catalogLookup.set(p.id, mset)
+          }
+
+          function dshRouteStatus(item) {
+            if (catalog.length > 0) {
+              const provSet = catalogLookup.get(item.provider)
+              if (!provSet || !provSet.has(item.model)) {
+                return { kind: 'warn', text: t('route_missing_llm') }
+              }
+            }
+            if (subSel.enabled) {
+              const inList = (subSel.allowedModels || []).some((a) => a.provider === item.provider && a.model === item.model)
+              if (!inList) return { kind: 'warn', text: t('route_blocked_allowlist') }
+            }
+            return { kind: 'ok', text: t('route_ok') }
+          }
+
+          const selectedCatalogModel = catalogOptions.find((x) => x.provider === newDsh.provider && x.model === newDsh.model)
+
+          return h('section', { className: 'dar-wrap' },
+            h('style', null, CSS),
+            h('div', { className: 'dar-card' },
+              // Header
+              h('div', { className: 'dar-head' },
+                h('div', null,
+                  h('h3', { className: 'dar-title' }, t('section_title')),
+                  h('p', { className: 'dar-sub' }, t('section_subtitle'))),
+                h('div', { className: 'dar-row' },
+                  h('span', { className: 'dar-badge ' + (configSource !== 'default' ? 'ok' : 'off') }, sourceLabel),
+                  state?.hasLegacyOverride
+                    ? h('button', {
+                        type: 'button',
+                        className: 'dar-btn small',
+                        disabled: saving,
+                        onClick: () => void handleImportLegacy(),
+                      }, t('import_legacy_btn'))
+                    : null,
+                  h('button', {
+                    type: 'button',
+                    className: 'dar-btn small',
+                    onClick: () => {
+                      setDraft(buildSmartDraftFromLive(draft, state))
+                      setNotice(t('auto_fill_ok'))
+                      setError(null)
+                    },
+                  }, t('auto_fill_btn')),
+                  h('button', { type: 'button', className: 'dar-btn small', onClick: () => void loadState(Boolean(dirty)), disabled: loading }, t('refresh')))),
+
+              subSel.available && !subSel.enabled
+                ? h('div', { className: 'dar-box' },
+                    h('span', { className: 'dar-badge warn' }, t('subagent_sel_warn')))
+                : null,
+
+              // Health & Overview
+              h('div', { className: 'dar-grid' },
+                h('div', { className: 'dar-box' },
+                  h('div', { className: 'dar-box-title' }, t('cli_status_title')),
+                  h('div', { className: 'dar-badges' },
+                    CLI_BACKENDS.map((name) => {
+                      const info = clis[name]
+                      const defM = cliModels[name]?.defaultModel
+                      return h('span', { key: name, className: 'dar-badge ' + (info?.installed ? 'ok' : 'off') },
+                        name + ': ' + (info?.installed ? t('cli_installed') : t('cli_missing')) + (defM ? ' · ' + defM : ''))
+                    }))),
+                h('div', { className: 'dar-box' },
+                  h('div', { className: 'dar-box-title' }, t('stats_title')),
+                  h('div', { className: 'dar-sub' }, t('stats_line', { running: 0, ...stats })),
+                  h('div', { className: 'dar-row' },
+                    h('span', { className: 'dar-box-title' }, t('cooldowns_title') + ':'),
+                    cooldowns.length === 0
+                      ? h('span', { className: 'dar-sub' }, t('cooldowns_none'))
+                      : h('button', { type: 'button', className: 'dar-btn small', onClick: () => void handleClearCooldowns() }, t('clear_cooldowns'))),
+                  cooldowns.length > 0
+                    ? h('div', { className: 'dar-badges' },
+                        cooldowns.map((c) => h('span', { key: c.key, className: 'dar-badge warn' },
+                          t('cooldown_item', { key: c.key, sec: Math.ceil((c.remainingMs || 0) / 1000), reason: c.reason || '' }))))
+                    : null,
+                  state?.costMeter?.available
+                    ? h('div', { className: 'dar-badges', style: { marginTop: '4px' } },
+                        h('span', { className: 'dar-badge off' },
+                          t('cost_today', { sym: state.costMeter.symbol || '$', today: Number(state.costMeter.todayCost || 0).toFixed(2) })),
+                        state.costMeter.budget?.enabled
+                          ? h('span', { className: 'dar-badge ' + (state.costMeter.budget.exhausted || state.costMeter.budget.nearLimit ? 'warn' : 'ok') },
+                              t('cost_budget', {
+                                sym: state.costMeter.symbol || '$',
+                                used: Number(state.costMeter.budget.used || 0).toFixed(2),
+                                amount: Number(state.costMeter.budget.amount || 0).toFixed(2),
+                                pct: Math.round((state.costMeter.budget.ratio || 0) * 100),
+                              }))
+                          : null,
+                        state.costMeter.peak?.enabled
+                          ? h('span', { className: 'dar-badge ' + (state.costMeter.peak.isPeak ? 'warn' : 'ok') },
+                              state.costMeter.peak.isPeak ? t('cost_peak_on') : t('cost_peak_off'))
+                          : null)
+                    : null)),
+
+              // Global policy controls
+              h('div', { className: 'dar-box' },
+                h('div', { className: 'dar-box-title' }, t('global_title')),
+                h('div', { className: 'dar-grid' },
+                  h('label', { className: 'dar-field' },
+                    h('span', { className: 'dar-label' }, t('prefer_backend')),
+                    h('select', {
+                      className: 'dar-select',
+                      value: draft.preferBackend || 'auto',
+                      onChange: (e) => {
+                        setNotice(null)
+                        setDraft({ ...draft, preferBackend: e.target.value })
+                      },
+                    }, PREFER_OPTIONS.map((opt) => h('option', { key: opt, value: opt }, preferLabel(opt, t))))),
+                  h('label', { className: 'dar-field' },
+                    h('span', { className: 'dar-label' }, t('cooldown_sec')),
+                    h('input', {
+                      className: 'dar-input',
+                      type: 'number',
+                      min: 5,
+                      max: 3600,
+                      value: Math.round((draft.cooldownMs || 180000) / 1000),
+                      onChange: (e) => {
+                        setNotice(null)
+                        setDraft({ ...draft, cooldownMs: Math.max(5, Number(e.target.value || 180)) * 1000 })
+                      },
+                    })),
+                  h('label', { className: 'dar-field' },
+                    h('span', { className: 'dar-label' }, t('timeout_sec')),
+                    h('input', {
+                      className: 'dar-input',
+                      type: 'number',
+                      min: 10,
+                      max: 1800,
+                      value: Math.round((draft.defaultTimeoutMs || 300000) / 1000),
+                      onChange: (e) => {
+                        setNotice(null)
+                        setDraft({ ...draft, defaultTimeoutMs: Math.max(10, Number(e.target.value || 300)) * 1000 })
+                      },
+                    })),
+                  h('label', { className: 'dar-field' },
+                    h('span', { className: 'dar-label' }, t('max_concurrent_cli')),
+                    h('input', {
+                      className: 'dar-input',
+                      type: 'number',
+                      min: 1,
+                      max: 16,
+                      value: Number(draft.maxConcurrentCli || 3),
+                      onChange: (e) => {
+                        setNotice(null)
+                        setDraft({ ...draft, maxConcurrentCli: Math.max(1, Math.min(16, Number(e.target.value || 3))) })
+                      },
+                    }))),
+                h('label', { className: 'dar-check' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: draft.autoEscalate !== false,
+                    onChange: (e) => {
+                      setNotice(null)
+                      setDraft({ ...draft, autoEscalate: e.target.checked })
+                    },
+                  }),
+                  t('auto_escalate')),
+                h('label', { className: 'dar-check' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: draft.adaptiveRanking !== false,
+                    onChange: (e) => {
+                      setNotice(null)
+                      setDraft({ ...draft, adaptiveRanking: e.target.checked })
+                    },
+                  }),
+                  t('adaptive_ranking')),
+                h('label', { className: 'dar-check' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: draft.defaultBackground === true,
+                    onChange: (e) => {
+                      setNotice(null)
+                      setDraft({ ...draft, defaultBackground: e.target.checked })
+                    },
+                  }),
+                  t('default_background')),
+                h('label', { className: 'dar-check' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: draft.budgetGuard !== false,
+                    onChange: (e) => {
+                      setNotice(null)
+                      setDraft({ ...draft, budgetGuard: e.target.checked })
+                    },
+                  }),
+                  t('budget_guard')),
+                h('label', { className: 'dar-check' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: draft.peakAvoidance === true,
+                    onChange: (e) => {
+                      setNotice(null)
+                      setDraft({ ...draft, peakAvoidance: e.target.checked })
+                    },
+                  }),
+                  t('peak_avoidance'))),
+
+              // Tier tabs & editor
+              h('div', { className: 'dar-box' },
+                h('div', { className: 'dar-box-title' }, t('tier_section_title')),
+                h('div', { className: 'dar-tabs' },
+                  TIERS.map((tier) => h('button', {
+                    key: tier,
+                    type: 'button',
+                    className: 'dar-tab' + (activeTier === tier ? ' active' : ''),
+                    onClick: () => setActiveTier(tier),
+                  }, t('tier_' + tier + '_name')))),
+
+                h('div', { className: 'dar-grid' },
+                  h('label', { className: 'dar-field' },
+                    h('span', { className: 'dar-label' }, t('tier_prefer')),
+                    h('select', {
+                      className: 'dar-select',
+                      value: tierCfg.preferBackend || 'auto',
+                      onChange: (e) => updateTier(activeTier, (cur) => ({ ...cur, preferBackend: e.target.value })),
+                    }, PREFER_OPTIONS.map((opt) => h('option', { key: opt, value: opt }, preferLabel(opt, t))))),
+                  h('label', { className: 'dar-field' },
+                    h('span', { className: 'dar-label' }, t('tier_escalate')),
+                    h('select', {
+                      className: 'dar-select',
+                      value: tierCfg.escalateTo || '',
+                      onChange: (e) => updateTier(activeTier, (cur) => ({ ...cur, escalateTo: e.target.value || null })),
+                    }, [
+                      h('option', { key: 'none', value: '' }, t('escalate_none')),
+                      ...TIERS.filter((x) => x !== activeTier).map((x) => h('option', { key: x, value: x }, x)),
+                    ]))),
+
+                // DSH routes list
+                h('div', { className: 'dar-box-title' }, t('dsh_routes_title')),
+                tierCfg.dsh.length === 0
+                  ? h('p', { className: 'dar-sub' }, t('dsh_routes_empty'))
+                  : h('div', { className: 'dar-list' },
+                      tierCfg.dsh.map((item, idx) => {
+                        const st = dshRouteStatus(item)
+                        return h('div', { key: idx + ':' + item.provider + '/' + item.model, className: 'dar-item' },
+                          h('div', { className: 'dar-item-main' },
+                            h('div', { className: 'dar-row' },
+                              h('span', { className: 'dar-item-name' }, (idx + 1) + '. ' + item.provider + '/' + item.model + (item.reasoningEffort ? ' · ' + item.reasoningEffort : '')),
+                              h('span', { className: 'dar-badge ' + st.kind }, st.text)),
+                            item.note ? h('span', { className: 'dar-item-meta' }, item.note) : null),
+                          h('div', { className: 'dar-row' },
+                            h('button', {
+                              type: 'button',
+                              className: 'dar-btn small',
+                              disabled: idx === 0,
+                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: moveItem(cur.dsh, idx, -1) })),
+                            }, t('move_up')),
+                            h('button', {
+                              type: 'button',
+                              className: 'dar-btn small',
+                              disabled: idx === tierCfg.dsh.length - 1,
+                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: moveItem(cur.dsh, idx, 1) })),
+                            }, t('move_down')),
+                            h('button', {
+                              type: 'button',
+                              className: 'dar-btn small danger',
+                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: cur.dsh.filter((_, i) => i !== idx) })),
+                            }, t('remove'))))
+                      })),
+
+                // Add DSH model form
+                h('div', { className: 'dar-label' }, t('add_dsh_title')),
+                catalogOptions.length > 0
+                  ? h('select', {
+                      className: 'dar-select',
+                      value: selectedCatalogModel ? selectedCatalogModel.key : '',
+                      onChange: (e) => {
+                        const hit = catalogOptions.find((x) => x.key === e.target.value)
+                        if (hit) setNewDsh({ ...newDsh, provider: hit.provider, model: hit.model })
+                      },
+                    }, [
+                      h('option', { key: 'pick', value: '' }, t('catalog_pick')),
+                      ...catalogOptions.map((opt) => h('option', { key: opt.key, value: opt.key }, opt.key)),
+                    ])
+                  : null,
+                h('div', { className: 'dar-add-row' },
+                  h('input', {
+                    className: 'dar-input',
+                    placeholder: t('provider_placeholder'),
+                    value: newDsh.provider,
+                    onChange: (e) => setNewDsh({ ...newDsh, provider: e.target.value }),
+                  }),
+                  h('input', {
+                    className: 'dar-input',
+                    placeholder: t('model_placeholder'),
+                    value: newDsh.model,
+                    onChange: (e) => setNewDsh({ ...newDsh, model: e.target.value }),
+                  }),
+                  selectedCatalogModel && selectedCatalogModel.efforts.length > 0
+                    ? h('select', {
+                        className: 'dar-select',
+                        value: newDsh.reasoningEffort,
+                        onChange: (e) => setNewDsh({ ...newDsh, reasoningEffort: e.target.value }),
+                      }, [
+                        h('option', { key: 'def', value: '' }, t('effort_placeholder')),
+                        ...selectedCatalogModel.efforts.map((ef) => h('option', { key: ef, value: ef }, ef)),
+                      ])
+                    : h('input', {
+                        className: 'dar-input',
+                        placeholder: t('effort_placeholder'),
+                        value: newDsh.reasoningEffort,
+                        onChange: (e) => setNewDsh({ ...newDsh, reasoningEffort: e.target.value }),
+                      }),
+                  h('input', {
+                    className: 'dar-input',
+                    placeholder: t('note_placeholder'),
+                    value: newDsh.note,
+                    onChange: (e) => setNewDsh({ ...newDsh, note: e.target.value }),
+                  }),
+                  h('button', {
+                    type: 'button',
+                    className: 'dar-btn',
+                    disabled: !newDsh.provider.trim() || !newDsh.model.trim(),
+                    onClick: () => {
+                      const prov = newDsh.provider.trim()
+                      const mod = newDsh.model.trim()
+                      if (tierCfg.dsh.some((x) => x.provider === prov && x.model === mod && (x.reasoningEffort || '') === newDsh.reasoningEffort.trim())) {
+                        setError(t('route_duplicate'))
+                        return
+                      }
+                      setError(null)
+                      const entry = {
+                        provider: prov,
+                        model: mod,
+                        ...(newDsh.reasoningEffort.trim() ? { reasoningEffort: newDsh.reasoningEffort.trim() } : {}),
+                        ...(newDsh.note.trim() ? { note: newDsh.note.trim() } : {}),
+                      }
+                      updateTier(activeTier, (cur) => ({ ...cur, dsh: [...cur.dsh, entry] }))
+                      setNewDsh({ provider: '', model: '', reasoningEffort: '', note: '' })
+                    },
+                  }, t('add_btn'))),
+
+                // CLI routes list
+                h('div', { className: 'dar-box-title', style: { marginTop: '6px' } }, t('cli_routes_title')),
+                tierCfg.cli.length === 0
+                  ? h('p', { className: 'dar-sub' }, t('cli_routes_empty'))
+                  : h('div', { className: 'dar-list' },
+                      tierCfg.cli.map((item, idx) => {
+                        const installed = Boolean(clis[item.backend]?.installed)
+                        return h('div', { key: idx + ':' + item.backend + ':' + (item.model || ''), className: 'dar-item' },
+                          h('div', { className: 'dar-item-main' },
+                            h('div', { className: 'dar-row' },
+                              h('span', { className: 'dar-item-name' },
+                                (idx + 1) + '. ' + item.backend + (item.model ? ' / ' + item.model : '') + (item.effort ? ' · ' + item.effort : '')),
+                              h('span', { className: 'dar-badge ' + (installed ? 'ok' : 'off') },
+                                installed ? t('cli_installed') : t('route_cli_missing'))),
+                            !item.model && cliModels[item.backend]?.defaultModel
+                              ? h('span', { className: 'dar-item-meta' }, t('cli_inherits_default', { model: cliModels[item.backend].defaultModel }))
+                              : null,
+                            item.note ? h('span', { className: 'dar-item-meta' }, item.note) : null),
+                          h('div', { className: 'dar-row' },
+                            h('button', {
+                              type: 'button',
+                              className: 'dar-btn small',
+                              disabled: idx === 0,
+                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: moveItem(cur.cli, idx, -1) })),
+                            }, t('move_up')),
+                            h('button', {
+                              type: 'button',
+                              className: 'dar-btn small',
+                              disabled: idx === tierCfg.cli.length - 1,
+                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: moveItem(cur.cli, idx, 1) })),
+                            }, t('move_down')),
+                            h('button', {
+                              type: 'button',
+                              className: 'dar-btn small danger',
+                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: cur.cli.filter((_, i) => i !== idx) })),
+                            }, t('remove'))))
+                      })),
+
+                // Add CLI route form
+                h('div', { className: 'dar-label' }, t('add_cli_title')),
+                Array.isArray(cliModels[newCli.backend]?.models) && cliModels[newCli.backend].models.length > 0
+                  ? h('select', {
+                      className: 'dar-select',
+                      value: cliModels[newCli.backend].models.includes(newCli.model) ? newCli.model : '',
+                      onChange: (e) => setNewCli({ ...newCli, model: e.target.value }),
+                    }, [
+                      h('option', { key: 'pick-cli', value: '' }, t('cli_catalog_pick', { backend: newCli.backend })),
+                      ...cliModels[newCli.backend].models.map((m) => h('option', { key: m, value: m }, m)),
+                    ])
+                  : null,
+                h('div', { className: 'dar-add-row' },
+                  h('select', {
+                    className: 'dar-select',
+                    value: newCli.backend,
+                    onChange: (e) => setNewCli({ ...newCli, backend: e.target.value, model: '' }),
+                  }, CLI_BACKENDS.map((b) => h('option', { key: b, value: b }, b))),
+                  h('input', {
+                    className: 'dar-input',
+                    placeholder: t('model_placeholder'),
+                    value: newCli.model,
+                    onChange: (e) => setNewCli({ ...newCli, model: e.target.value }),
+                  }),
+                  h('input', {
+                    className: 'dar-input',
+                    placeholder: t('effort_placeholder'),
+                    value: newCli.effort,
+                    onChange: (e) => setNewCli({ ...newCli, effort: e.target.value }),
+                  }),
+                  h('input', {
+                    className: 'dar-input',
+                    placeholder: t('note_placeholder'),
+                    value: newCli.note,
+                    onChange: (e) => setNewCli({ ...newCli, note: e.target.value }),
+                  }),
+                  h('button', {
+                    type: 'button',
+                    className: 'dar-btn',
+                    onClick: () => {
+                      const mod = newCli.model.trim()
+                      const eff = newCli.effort.trim()
+                      if (tierCfg.cli.some((x) => x.backend === newCli.backend && (x.model || '') === mod && (x.effort || '') === eff)) {
+                        setError(t('route_duplicate'))
+                        return
+                      }
+                      setError(null)
+                      const entry = {
+                        backend: newCli.backend,
+                        ...(mod ? { model: mod } : {}),
+                        ...(eff ? { effort: eff } : {}),
+                        ...(newCli.note.trim() ? { note: newCli.note.trim() } : {}),
+                      }
+                      updateTier(activeTier, (cur) => ({ ...cur, cli: [...cur.cli, entry] }))
+                      setNewCli({ backend: newCli.backend, model: '', effort: '', note: '' })
+                    },
+                  }, t('add_btn')))),
+
+              // Save / Reset actions
+              h('div', { className: 'dar-row' },
+                h('button', {
+                  type: 'button',
+                  className: 'dar-btn primary',
+                  disabled: saving || !dirty,
+                  onClick: () => void handleSave(),
+                }, saving ? t('saving') : t('save')),
+                h('button', {
+                  type: 'button',
+                  className: 'dar-btn',
+                  disabled: saving || !dirty,
+                  onClick: () => {
+                    setDraft(cloneConfig(state.config))
+                    setNotice(null)
+                    setError(null)
+                  },
+                }, t('discard')),
+                h('button', {
+                  type: 'button',
+                  className: 'dar-btn danger',
+                  disabled: saving,
+                  onClick: () => void handleResetDefaults(),
+                }, t('reset_defaults')),
+                notice ? h('span', { className: 'dar-msg-ok' }, notice) : null,
+                error ? h('span', { className: 'dar-msg-err' }, error) : null),
+
+              // Dry-run classifier & route preview
+              h('div', { className: 'dar-box' },
+                h('div', { className: 'dar-box-title' }, t('test_title')),
+                h('div', { className: 'dar-row' },
+                  h('input', {
+                    className: 'dar-input',
+                    style: { flex: '1 1 260px' },
+                    placeholder: t('test_placeholder'),
+                    value: testTask,
+                    onChange: (e) => setTestTask(e.target.value),
+                    onKeyDown: (e) => { if (e.key === 'Enter') void handleTestPlan() },
+                  }),
+                  h('button', {
+                    type: 'button',
+                    className: 'dar-btn',
+                    disabled: testing || !testTask.trim(),
+                    onClick: () => void handleTestPlan(),
+                  }, testing ? t('testing') : t('test_btn'))),
+                testResult
+                  ? h('div', { className: 'dar-list' },
+                      h('div', { className: 'dar-sub' },
+                        testResult.classification?.tier + ' (' + (testResult.policyLabel || '') + ') · ' + (testResult.classification?.domain || '') + ' — ' + (testResult.classification?.reasons || []).join('; ')),
+                      h('div', { className: 'dar-badges' },
+                        (testResult.candidates || []).map((c, idx) => h('span', { key: idx + ':' + c.key, className: 'dar-badge ' + (idx === 0 ? 'ok' : 'off') },
+                          (idx + 1) + '. ' + c.key))))
+                  : null),
+
+              // Active background CLI jobs
+              activeJobs.length > 0
+                ? h('div', { className: 'dar-box' },
+                    h('div', { className: 'dar-box-title' }, t('active_jobs_title', { count: activeJobs.length })),
+                    h('div', { className: 'dar-list' },
+                      activeJobs.map((job) => h('div', { key: job.runId, className: 'dar-item' },
+                        h('div', { className: 'dar-item-main' },
+                          h('div', { className: 'dar-row' },
+                            h('span', { className: 'dar-item-name' }, job.runId + ' · ' + job.tier + ' · ' + job.backend),
+                            h('span', { className: 'dar-badge warn' }, job.status + ' · ' + Math.round((job.elapsedMs || 0) / 1000) + 's')),
+                          job.progress ? h('span', { className: 'dar-item-meta' }, job.progress) : null),
+                        h('button', {
+                          type: 'button',
+                          className: 'dar-btn small danger',
+                          onClick: () => void handleCancelRun(job.runId),
+                        }, t('cancel_job'))))))
+                : null,
+
+              // Recent routed runs
+              h('div', { className: 'dar-box' },
+                h('div', { className: 'dar-head' },
+                  h('div', { className: 'dar-box-title' }, t('recent_title', { count: recentRuns.length })),
+                  recentRuns.length > 0
+                    ? h('button', {
+                        type: 'button',
+                        className: 'dar-btn small',
+                        onClick: () => setShowRuns(!showRuns),
+                      }, showRuns ? t('recent_toggle_hide') : t('recent_toggle_show'))
+                    : null),
+                recentRuns.length === 0
+                  ? h('p', { className: 'dar-sub' }, t('recent_empty'))
+                  : (showRuns
+                      ? h('div', { className: 'dar-list' },
+                          recentRuns.map((r) => h('div', { key: r.runId, className: 'dar-item' },
+                            h('div', { className: 'dar-item-main' },
+                              h('div', { className: 'dar-row' },
+                                h('span', { className: 'dar-item-name' }, r.runId + ' · ' + (r.tier || '?') + ' · ' + (r.route || r.backend || '?') + (r.model ? ' (' + r.model + ')' : '')),
+                                h('span', { className: 'dar-badge ' + (r.status === 'completed' ? 'ok' : (r.status === 'failed' || r.status === 'cancelled' ? 'warn' : 'off')) }, r.status || 'unknown'),
+                                r.worktree?.branch && !r.worktreeCleaned
+                                  ? h('span', { className: 'dar-badge off' }, t('worktree_badge', { branch: r.worktree.branch }))
+                                  : null,
+                                r.mergeCommit ? h('span', { className: 'dar-badge ok' }, t('merged_badge') + ' ' + r.mergeCommit) : null),
+                              r.description ? h('span', { className: 'dar-item-meta' }, r.description + (r.durationMs ? ' · ' + r.durationMs + 'ms' : '') + (typeof r.costUsd === 'number' ? ' · $' + r.costUsd.toFixed(4) : '')) : null,
+                              r.error ? h('span', { className: 'dar-msg-err' }, r.error) : null))))
+                      : null))))
+        }

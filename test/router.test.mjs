@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { Config as RouterConfig, apply, toLosslessJson } from '../index.js'
+import { buildBaseConfig, sanitizeConfigInput } from '../lib/config-normalize.js'
 import { isPeakWindowNow, readContextPressure, readCostMeterSnapshot } from '../lib/integrations.js'
 import { TYPERT } from '../lib/typert.host.js'
 import { classifyTask, mergeTierPolicies, nextEscalationTier, recommendCatalogRoutes } from '../lib/classifier.js'
@@ -845,6 +846,16 @@ test('Config Standard Schema, volatile updates, and configEditor persistence wor
     assert.equal(saved.ok, true)
     assert.equal(saved.configSource, 'profile-patch')
     assert.equal(entry.options.config.preferBackend, 'cli')
+    assert.equal(saved.config.maxRuns, 200, 'saveConfig must preserve maxRuns')
+    assert.equal(saved.config.ledgerFile, join(dir, 'state.json'), 'saveConfig must preserve ledgerFile')
+
+    const clamped = await providedRpc.saveConfig({
+      config: { cooldownMs: 1000, defaultTimeoutMs: 5000, maxRuns: 5000, ledgerFile: join(dir, 'custom-ledger.json') },
+    })
+    assert.equal(clamped.config.cooldownMs, 5000)
+    assert.equal(clamped.config.defaultTimeoutMs, 10_000)
+    assert.equal(clamped.config.maxRuns, 2000)
+    assert.equal(clamped.config.ledgerFile, join(dir, 'custom-ledger.json'))
 
     const statusAfter = await registered.get('router_status').execute({ action: 'config' })
     assert.equal(statusAfter.configSource, 'profile-patch')
@@ -857,6 +868,30 @@ test('Config Standard Schema, volatile updates, and configEditor persistence wor
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('runtime config normalization keeps ledger fields and uses one set of limits', () => {
+  const base = buildBaseConfig({
+    ledgerFile: '  /tmp/router-ledger.json  ',
+    maxRuns: 50,
+    cooldownMs: 1000,
+    defaultTimeoutMs: 5000,
+    maxConcurrentCli: 99,
+  })
+  assert.equal(base.ledgerFile, '/tmp/router-ledger.json')
+  assert.equal(base.maxRuns, 50)
+  assert.equal(base.cooldownMs, 5000)
+  assert.equal(base.defaultTimeoutMs, 10_000)
+  assert.equal(base.maxConcurrentCli, 16)
+
+  const kept = sanitizeConfigInput({ preferBackend: 'cli' }, base)
+  assert.equal(kept.preferBackend, 'cli')
+  assert.equal(kept.ledgerFile, '/tmp/router-ledger.json')
+  assert.equal(kept.maxRuns, 50)
+
+  const cleared = sanitizeConfigInput({ ledgerFile: '   ', maxRuns: 5000 }, base)
+  assert.equal(cleared.ledgerFile, undefined)
+  assert.equal(cleared.maxRuns, 2000)
 })
 
 test('CliTaskQueue enforces bounded concurrency, cancellation, and parent disposal cleanup', async () => {

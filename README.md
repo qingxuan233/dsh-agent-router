@@ -61,6 +61,10 @@ dsh plugin --profile desktop add link:/path/to/dsh-agent-router
 ```
 
 > **重要提示**：如果此前曾安装过不带界面或从另一目录切换路径安装，DSH 会缓存插件清单（`dsh.client` 与 `./typert`）。**安装或切换来源后请彻底重启一次 DSH**，随后打开 **插件 → 已安装 → dsh-agent-router** 即可在描述下方看到配置面板。
+>
+> **关于清单字段**：`package.json` 中的 `dshhub` 是本仓库私有 registry 元数据，DSH 本身不消费该字段；DSH 官方插件市场使用独立的 `index.json`（`format: 1`）。`npm run verify` 对 `dshhub` 的检查仅用于本仓库内部一致性。
+>
+> **运行环境**：与 DSH 一致，要求 Node.js `>=24.9.0`。
 
 ---
 
@@ -101,6 +105,9 @@ dsh plugin --profile desktop add link:/path/to/dsh-agent-router
 
 ```bash
 node --test --test-isolation=none test/router.test.mjs
+
+# 真实 DSH 加载冒烟（未安装 dsh 时自动跳过）
+npm run smoke:dsh
 ```
 
 ## 许可证
