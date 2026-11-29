@@ -43,12 +43,19 @@ jobs:
       - name: Publish to npm (OIDC, provenance)
         run: npm publish --provenance --access public
       - name: Verify published version
+        # Registry read replicas can lag behind the write replica for a few
+        # minutes. Poll with backoff and --prefer-online so a locally cached
+        # 404 is not mistaken for a failed publish.
         run: |
-          for attempt in 1 2 3 4 5; do
-            if npm view "dsh-agent-router@${GITHUB_REF_NAME#v}" version; then
+          pkg="dsh-agent-router@${GITHUB_REF_NAME#v}"
+          attempt=0
+          for delay in 5 10 20 30 30 30 30 30 30 30; do
+            attempt=$((attempt + 1))
+            if npm view "$pkg" version --prefer-online; then
               exit 0
             fi
-            sleep 5
+            echo "attempt ${attempt}: ${pkg} not visible yet; retrying in ${delay}s" >&2
+            sleep "$delay"
           done
-          echo "published version is not visible on the registry yet" >&2
+          echo "published version is still not visible after ${attempt} attempts" >&2
           exit 1
