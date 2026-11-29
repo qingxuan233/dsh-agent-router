@@ -84,7 +84,9 @@ window.__ModuleLoader__.load({
       doctor_run: 'Run diagnostics',
       doctor_running: 'Diagnosing…',
       doctor_summary: '{ok} ok · {warn} warning(s) · {fail} error(s)',
+      doctor_host_outdated: 'The running Host has not loaded the diagnose endpoint yet. Showing limited diagnostics — fully quit and relaunch DSH for the full report.',
       doctor_hint_label: 'Fix',
+      doctor_check_host_rpc: 'Host RPC contract',
       doctor_check_dsh_catalog: 'DSH LLM catalog',
       doctor_check_subagent_model_selection: 'Subagent model selection',
       doctor_check_local_clis: 'Local agent CLIs',
@@ -145,7 +147,9 @@ window.__ModuleLoader__.load({
       tier_escalate: 'Escalate on failure to',
       escalate_none: 'None (top tier)',
       dsh_routes_title: 'DSH Native Model Chain (ordered by priority)',
+      dsh_routes_hint: 'Tried top to bottom within this tier; drag the handle to reorder. If a route fails, the next healthy candidate is attempted.',
       dsh_routes_empty: 'No DSH models configured for this tier.',
+      drag_handle: 'Drag to reorder',
       cli_routes_title: 'Local CLI Chain (ordered by priority)',
       cli_routes_empty: 'No CLI backends configured for this tier.',
       add_dsh_title: 'Add DSH model route',
@@ -205,7 +209,9 @@ window.__ModuleLoader__.load({
       doctor_run: '运行诊断',
       doctor_running: '诊断中…',
       doctor_summary: '{ok} 项正常 · {warn} 项提示 · {fail} 项错误',
+      doctor_host_outdated: '运行中的 Host 尚未加载 diagnose 端点，当前展示降级诊断。请完整退出并重启 DSH 后再试。',
       doctor_hint_label: '建议',
+      doctor_check_host_rpc: 'Host RPC 契约',
       doctor_check_dsh_catalog: 'DSH 模型目录',
       doctor_check_subagent_model_selection: '子智能体模型选择',
       doctor_check_local_clis: '本机 Agent CLI',
@@ -266,7 +272,9 @@ window.__ModuleLoader__.load({
       tier_escalate: '失败后升阶目标',
       escalate_none: '无（最高档）',
       dsh_routes_title: 'DSH 原生模型优先级列表（自上而下依次尝试）',
+      dsh_routes_hint: '同档内自上而下依次尝试；拖拽左侧手柄可调整顺序，失败时自动顺延下一个健康候选。',
       dsh_routes_empty: '本档尚未配置 DSH 原生模型。',
+      drag_handle: '拖拽排序',
       cli_routes_title: '本机 CLI 优先级列表（自上而下依次尝试）',
       cli_routes_empty: '本档尚未配置外部 CLI。',
       add_dsh_title: '添加 DSH 模型路由',
@@ -320,6 +328,10 @@ window.__ModuleLoader__.load({
 .dar-tab.active{background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-layer-3);border-color:transparent;font-weight:600;}
 .dar-list{display:flex;flex-direction:column;gap:6px;}
 .dar-item{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border:.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-3);}
+.dar-item.dragging{opacity:.55;}
+.dar-item.drag-over{border-color:var(--dsw-alias-label-primary);box-shadow:inset 0 2px 0 var(--dsw-alias-label-primary);}
+.dar-drag-handle{display:inline-flex;align-items:center;justify-content:center;width:16px;flex:0 0 16px;color:var(--dsw-alias-label-tertiary);cursor:grab;font-size:12px;line-height:1;letter-spacing:-2px;user-select:none;}
+.dar-drag-handle:active{cursor:grabbing;}
 .dar-item-main{flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:2px;}
 .dar-item-name{font-size:12px;font-weight:600;overflow-wrap:anywhere;}
 .dar-item-meta{font-size:11px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere;}

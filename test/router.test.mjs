@@ -13,6 +13,14 @@ import { classifyTask, mergeTierPolicies, nextEscalationTier, recommendCatalogRo
 import { selectCliCandidates } from '../lib/router/cli-select.js'
 import { buildDoctorReport } from '../lib/router/doctor.js'
 import { isLocalProviderId, listLocalProviderIds, resolveLocalModelRoutes } from '../lib/router/local-models.js'
+import { buildLegacyDoctorReport } from '../lib/diagnose-fallback.js'
+import {
+  EMPTY_DSH_ROUTE_INPUT,
+  appendDshRoute,
+  hasDshRoute,
+  moveListItem,
+  normalizeDshRouteInput,
+} from '../lib/route-edit.js'
 import {
   cleanupIsolatedWorktree,
   createIsolatedWorktree,
@@ -323,6 +331,10 @@ test('Typert RPC live config updates take effect immediately without restart and
     assert.equal(typertRegistered.length, 1)
     const rpc = provided.get('dsh-agent-router')
     assert.ok(rpc && rpc.typertRemote.namespace === 'dsh-agent-router')
+    assert.equal(typeof rpc.diagnose, 'function')
+    const rpcDoctor = await rpc.diagnose()
+    assert.ok(Array.isArray(rpcDoctor.checks))
+    assert.ok(rpcDoctor.checks.some(chk => chk.id === 'dsh-catalog'))
 
     const initial = await rpc.getState()
     assert.equal(initial.hasCustomOverride, false)
@@ -1179,8 +1191,61 @@ test('adaptive CLI selection supplements installed CLIs and re-ranks by history'
   assert.notEqual(ranked.candidates[0].backend, 'claude')
 })
 
-test('buildDoctorReport surfaces catalog, subagent, CLI, local-model, and queue diagnostics', async () => {
-  const ctx = {
+test('DSH route editing helpers normalize, dedupe, and reorder chains', () => {
+  assert.equal(normalizeDshRouteInput({ provider: '  ', model: 'x' }), null)
+  assert.equal(normalizeDshRouteInput({ provider: 'p', model: '  ' }), null)
+
+  const route = normalizeDshRouteInput({
+    provider: ' open-design ',
+    model: ' deepseek-chat ',
+    reasoningEffort: ' high ',
+    note: ' main ',
+  })
+  assert.deepEqual(route, {
+    provider: 'open-design',
+    model: 'deepseek-chat',
+    reasoningEffort: 'high',
+    note: 'main',
+  })
+  assert.deepEqual(normalizeDshRouteInput({ provider: 'p', model: 'm' }), { provider: 'p', model: 'm' })
+  assert.deepEqual(EMPTY_DSH_ROUTE_INPUT, { provider: '', model: '', reasoningEffort: '', note: '' })
+
+  assert.equal(hasDshRoute([route], { ...route, note: 'different note' }), true)
+  assert.equal(hasDshRoute([route], { ...route, reasoningEffort: 'low' }), false)
+  assert.equal(appendDshRoute([route], route).added, false)
+  assert.deepEqual(appendDshRoute([route], route).list, [route])
+  const appended = appendDshRoute([], route)
+  assert.equal(appended.added, true)
+  assert.deepEqual(appended.list, [route])
+
+  const list = ['a', 'b', 'c']
+  assert.deepEqual(moveListItem(list, 0, 2), ['b', 'c', 'a'])
+  assert.deepEqual(moveListItem(list, 2, 0), ['c', 'a', 'b'])
+  assert.deepEqual(moveListItem(list, 0, 9), ['b', 'c', 'a'])
+  assert.deepEqual(moveListItem(list, -1, 0), ['a', 'b', 'c'])
+  assert.deepEqual(moveListItem(list, 1, 1), ['a', 'b', 'c'])
+  assert.deepEqual(list, ['a', 'b', 'c'], 'moveListItem must not mutate the source list')
+})
+
+test('legacy getState fallback explains a stale Host instead of surfacing HTTP 404', () => {
+  const report = buildLegacyDoctorReport({
+    config: { cliSelection: 'adaptive', allowLocalModels: false },
+    catalog: [{ id: 'open-design', models: [{ id: 'deepseek-chat' }] }],
+    subagentModelSelection: { available: true, enabled: true, allowedModels: [{ provider: 'p', model: 'm' }] },
+    localClis: { claude: { installed: true } },
+    costMeter: { available: true },
+  })
+  assert.equal(report.status, 'warn')
+  assert.equal(report.degraded, true)
+  const host = report.checks.find(chk => chk.id === 'host-rpc')
+  assert.equal(host.status, 'warn')
+  assert.ok(host.hint.includes('relaunch DSH'))
+  assert.equal(report.checks.find(chk => chk.id === 'dsh-catalog').status, 'ok')
+  assert.equal(report.checks.find(chk => chk.id === 'local-clis').status, 'ok')
+  assert.ok(report.summary.warn >= 1)
+})
+
+test('buildDoctorReport surfaces catalog, subagent, CLI, local-model, and queue diagnostics', async () => {  const ctx = {
     get: (name) => name === 'llm'
       ? {
           listProviders: () => [{ id: 'ollama' }],

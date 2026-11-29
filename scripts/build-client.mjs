@@ -16,17 +16,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 const read = (rel) => readFileSync(join(root, rel), 'utf8')
 
-function inlineModelScore() {
-  const source = read('lib/model-score.js')
-  const stripped = source.replace(/^export\s+/gm, '')
-  return stripped
-    .split(/\r?\n/)
-    .map((line) => (line.trim() ? '    ' + line : line))
-    .join('\n')
-}
-
-function inlineRpcContract() {
-  const source = read('lib/rpc-contract.js')
+function inlineModule(rel) {
+  const source = read(rel)
   const stripped = source.replace(/^export\s+/gm, '')
   return stripped
     .split(/\r?\n/)
@@ -45,8 +36,10 @@ function normalize(text) {
 export function renderClient() {
   const parts = [
     read('client/src/00-prelude.js'),
-    inlineRpcContract(),
-    inlineModelScore(),
+    inlineModule('lib/rpc-contract.js'),
+    inlineModule('lib/model-score.js'),
+    inlineModule('lib/route-edit.js'),
+    inlineModule('lib/diagnose-fallback.js'),
     read('client/src/10-apply.js'),
     read('client/src/20-draft.js'),
     read('client/src/30-ui.js'),

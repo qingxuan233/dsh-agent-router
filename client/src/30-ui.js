@@ -34,7 +34,7 @@
           const [activeTier, setActiveTier] = useState('T1')
 
           // Add-form temporary states
-          const [newDsh, setNewDsh] = useState({ provider: '', model: '', reasoningEffort: '', note: '' })
+          const [newDsh, setNewDsh] = useState({ ...EMPTY_DSH_ROUTE_INPUT })
           const [newCli, setNewCli] = useState({ backend: 'claude', model: '', effort: '', note: '' })
           const [testTask, setTestTask] = useState('')
           const [testing, setTesting] = useState(false)
@@ -42,6 +42,8 @@
           const [doctor, setDoctor] = useState(null)
           const [doctorLoading, setDoctorLoading] = useState(false)
           const [showRuns, setShowRuns] = useState(false)
+          const [dragIndex, setDragIndex] = useState(null)
+          const [dragOverIndex, setDragOverIndex] = useState(null)
 
           async function loadState(preserveDraft = false) {
             setLoading(true)
@@ -72,13 +74,46 @@
             })
           }
 
-          function moveItem(list, idx, delta) {
-            const target = idx + delta
-            if (target < 0 || target >= list.length) return list
-            const copy = list.slice()
-            const [item] = copy.splice(idx, 1)
-            copy.splice(target, 0, item)
-            return copy
+          function resetDshDrag() {
+            setDragIndex(null)
+            setDragOverIndex(null)
+          }
+
+          function handleDshDragStart(event, index) {
+            setDragIndex(index)
+            setDragOverIndex(index)
+            if (event?.dataTransfer) {
+              event.dataTransfer.effectAllowed = 'move'
+              try {
+                event.dataTransfer.setData('text/plain', String(index))
+              } catch {}
+            }
+          }
+
+          function handleDshDragOver(event, index) {
+            event.preventDefault()
+            if (event?.dataTransfer) event.dataTransfer.dropEffect = 'move'
+            if (dragOverIndex !== index) setDragOverIndex(index)
+          }
+
+          function handleDshDrop(event, index) {
+            event.preventDefault()
+            const from = dragIndex
+            resetDshDrag()
+            if (from === null || from === index) return
+            updateTier(activeTier, (cur) => ({ ...cur, dsh: moveListItem(cur.dsh, from, index) }))
+          }
+
+          function handleAddDshRoute() {
+            const route = normalizeDshRouteInput(newDsh)
+            if (!route) return
+            if (hasDshRoute(tierCfg.dsh, route)) {
+              setError(t('route_duplicate'))
+              return
+            }
+            setError(null)
+            updateTier(activeTier, (cur) => ({ ...cur, dsh: appendDshRoute(cur.dsh, route).list }))
+            setNewDsh({ ...EMPTY_DSH_ROUTE_INPUT })
           }
 
           async function handleSave() {
@@ -166,10 +201,25 @@
           async function handleDiagnose() {
             setDoctorLoading(true)
             setError(null)
+            setNotice(null)
             try {
               setDoctor(await callRemote('diagnose', {}))
             } catch (err) {
-              setError(describe(err))
+              const message = describe(err)
+              const staleHost = /HTTP 404/.test(message) && message.includes('/diagnose')
+              if (!staleHost) {
+                setError(message)
+                return
+              }
+              // The browser bundle can be newer than the running Host process.
+              // Fall back to the legacy getState snapshot with an explicit hint.
+              try {
+                const snapshot = await callRemote('getState', {})
+                setDoctor(buildLegacyDoctorReport(snapshot))
+                setNotice(t('doctor_host_outdated'))
+              } catch {
+                setError(message)
+              }
             } finally {
               setDoctorLoading(false)
             }
@@ -481,7 +531,10 @@
                     key: tier,
                     type: 'button',
                     className: 'dar-tab' + (activeTier === tier ? ' active' : ''),
-                    onClick: () => setActiveTier(tier),
+                    onClick: () => {
+                      setActiveTier(tier)
+                      resetDshDrag()
+                    },
                   }, t('tier_' + tier + '_name')))),
 
                 h('div', { className: 'dar-grid' },
@@ -505,12 +558,30 @@
 
                 // DSH routes list
                 h('div', { className: 'dar-box-title' }, t('dsh_routes_title')),
+                h('p', { className: 'dar-sub' }, t('dsh_routes_hint')),
                 tierCfg.dsh.length === 0
                   ? h('p', { className: 'dar-sub' }, t('dsh_routes_empty'))
                   : h('div', { className: 'dar-list' },
                       tierCfg.dsh.map((item, idx) => {
                         const st = dshRouteStatus(item)
-                        return h('div', { key: idx + ':' + item.provider + '/' + item.model, className: 'dar-item' },
+                        const itemKey = item.provider + '/' + item.model + (item.reasoningEffort ? ':' + item.reasoningEffort : '')
+                        return h('div', {
+                          key: itemKey,
+                          className: 'dar-item'
+                            + (dragIndex === idx ? ' dragging' : '')
+                            + (dragOverIndex === idx && dragIndex !== idx ? ' drag-over' : ''),
+                          onDragOver: (event) => handleDshDragOver(event, idx),
+                          onDrop: (event) => handleDshDrop(event, idx),
+                          onDragEnd: resetDshDrag,
+                        },
+                          h('span', {
+                            className: 'dar-drag-handle',
+                            draggable: true,
+                            title: t('drag_handle'),
+                            'aria-label': t('drag_handle'),
+                            onDragStart: (event) => handleDshDragStart(event, idx),
+                            onDragEnd: resetDshDrag,
+                          }, '⋮⋮'),
                           h('div', { className: 'dar-item-main' },
                             h('div', { className: 'dar-row' },
                               h('span', { className: 'dar-item-name' }, (idx + 1) + '. ' + item.provider + '/' + item.model + (item.reasoningEffort ? ' · ' + item.reasoningEffort : '')),
@@ -521,13 +592,13 @@
                               type: 'button',
                               className: 'dar-btn small',
                               disabled: idx === 0,
-                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: moveItem(cur.dsh, idx, -1) })),
+                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: moveListItem(cur.dsh, idx, idx - 1) })),
                             }, t('move_up')),
                             h('button', {
                               type: 'button',
                               className: 'dar-btn small',
                               disabled: idx === tierCfg.dsh.length - 1,
-                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: moveItem(cur.dsh, idx, 1) })),
+                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: moveListItem(cur.dsh, idx, idx + 1) })),
                             }, t('move_down')),
                             h('button', {
                               type: 'button',
@@ -544,7 +615,13 @@
                       value: selectedCatalogModel ? selectedCatalogModel.key : '',
                       onChange: (e) => {
                         const hit = catalogOptions.find((x) => x.key === e.target.value)
-                        if (hit) setNewDsh({ ...newDsh, provider: hit.provider, model: hit.model })
+                        if (hit) {
+                          setNewDsh({
+                            ...EMPTY_DSH_ROUTE_INPUT,
+                            provider: hit.provider,
+                            model: hit.model,
+                          })
+                        }
                       },
                     }, [
                       h('option', { key: 'pick', value: '' }, t('catalog_pick')),
@@ -588,24 +665,8 @@
                   h('button', {
                     type: 'button',
                     className: 'dar-btn',
-                    disabled: !newDsh.provider.trim() || !newDsh.model.trim(),
-                    onClick: () => {
-                      const prov = newDsh.provider.trim()
-                      const mod = newDsh.model.trim()
-                      if (tierCfg.dsh.some((x) => x.provider === prov && x.model === mod && (x.reasoningEffort || '') === newDsh.reasoningEffort.trim())) {
-                        setError(t('route_duplicate'))
-                        return
-                      }
-                      setError(null)
-                      const entry = {
-                        provider: prov,
-                        model: mod,
-                        ...(newDsh.reasoningEffort.trim() ? { reasoningEffort: newDsh.reasoningEffort.trim() } : {}),
-                        ...(newDsh.note.trim() ? { note: newDsh.note.trim() } : {}),
-                      }
-                      updateTier(activeTier, (cur) => ({ ...cur, dsh: [...cur.dsh, entry] }))
-                      setNewDsh({ provider: '', model: '', reasoningEffort: '', note: '' })
-                    },
+                    disabled: !normalizeDshRouteInput(newDsh),
+                    onClick: handleAddDshRoute,
                   }, t('add_btn'))),
 
                 // CLI routes list
@@ -631,13 +692,13 @@
                               type: 'button',
                               className: 'dar-btn small',
                               disabled: idx === 0,
-                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: moveItem(cur.cli, idx, -1) })),
+                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: moveListItem(cur.cli, idx, idx - 1) })),
                             }, t('move_up')),
                             h('button', {
                               type: 'button',
                               className: 'dar-btn small',
                               disabled: idx === tierCfg.cli.length - 1,
-                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: moveItem(cur.cli, idx, 1) })),
+                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: moveListItem(cur.cli, idx, idx + 1) })),
                             }, t('move_down')),
                             h('button', {
                               type: 'button',

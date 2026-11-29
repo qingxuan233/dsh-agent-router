@@ -84,7 +84,9 @@ window.__ModuleLoader__.load({
       doctor_run: 'Run diagnostics',
       doctor_running: 'Diagnosing…',
       doctor_summary: '{ok} ok · {warn} warning(s) · {fail} error(s)',
+      doctor_host_outdated: 'The running Host has not loaded the diagnose endpoint yet. Showing limited diagnostics — fully quit and relaunch DSH for the full report.',
       doctor_hint_label: 'Fix',
+      doctor_check_host_rpc: 'Host RPC contract',
       doctor_check_dsh_catalog: 'DSH LLM catalog',
       doctor_check_subagent_model_selection: 'Subagent model selection',
       doctor_check_local_clis: 'Local agent CLIs',
@@ -145,7 +147,9 @@ window.__ModuleLoader__.load({
       tier_escalate: 'Escalate on failure to',
       escalate_none: 'None (top tier)',
       dsh_routes_title: 'DSH Native Model Chain (ordered by priority)',
+      dsh_routes_hint: 'Tried top to bottom within this tier; drag the handle to reorder. If a route fails, the next healthy candidate is attempted.',
       dsh_routes_empty: 'No DSH models configured for this tier.',
+      drag_handle: 'Drag to reorder',
       cli_routes_title: 'Local CLI Chain (ordered by priority)',
       cli_routes_empty: 'No CLI backends configured for this tier.',
       add_dsh_title: 'Add DSH model route',
@@ -205,7 +209,9 @@ window.__ModuleLoader__.load({
       doctor_run: '运行诊断',
       doctor_running: '诊断中…',
       doctor_summary: '{ok} 项正常 · {warn} 项提示 · {fail} 项错误',
+      doctor_host_outdated: '运行中的 Host 尚未加载 diagnose 端点，当前展示降级诊断。请完整退出并重启 DSH 后再试。',
       doctor_hint_label: '建议',
+      doctor_check_host_rpc: 'Host RPC 契约',
       doctor_check_dsh_catalog: 'DSH 模型目录',
       doctor_check_subagent_model_selection: '子智能体模型选择',
       doctor_check_local_clis: '本机 Agent CLI',
@@ -266,7 +272,9 @@ window.__ModuleLoader__.load({
       tier_escalate: '失败后升阶目标',
       escalate_none: '无（最高档）',
       dsh_routes_title: 'DSH 原生模型优先级列表（自上而下依次尝试）',
+      dsh_routes_hint: '同档内自上而下依次尝试；拖拽左侧手柄可调整顺序，失败时自动顺延下一个健康候选。',
       dsh_routes_empty: '本档尚未配置 DSH 原生模型。',
+      drag_handle: '拖拽排序',
       cli_routes_title: '本机 CLI 优先级列表（自上而下依次尝试）',
       cli_routes_empty: '本档尚未配置外部 CLI。',
       add_dsh_title: '添加 DSH 模型路由',
@@ -320,6 +328,10 @@ window.__ModuleLoader__.load({
 .dar-tab.active{background:var(--dsw-alias-label-primary);color:var(--dsw-alias-bg-layer-3);border-color:transparent;font-weight:600;}
 .dar-list{display:flex;flex-direction:column;gap:6px;}
 .dar-item{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border:.5px solid var(--dsw-alias-border-l2);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-layer-3);}
+.dar-item.dragging{opacity:.55;}
+.dar-item.drag-over{border-color:var(--dsw-alias-label-primary);box-shadow:inset 0 2px 0 var(--dsw-alias-label-primary);}
+.dar-drag-handle{display:inline-flex;align-items:center;justify-content:center;width:16px;flex:0 0 16px;color:var(--dsw-alias-label-tertiary);cursor:grab;font-size:12px;line-height:1;letter-spacing:-2px;user-select:none;}
+.dar-drag-handle:active{cursor:grabbing;}
 .dar-item-main{flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:2px;}
 .dar-item-name{font-size:12px;font-weight:600;overflow-wrap:anywhere;}
 .dar-item-meta{font-size:11px;color:var(--dsw-alias-label-tertiary);overflow-wrap:anywhere;}
@@ -427,6 +439,186 @@ window.__ModuleLoader__.load({
         if (isLight && !/high/.test(m)) score -= 15
       }
       return score
+    }
+
+    /**
+     * Pure route-editing helpers shared by the browser UI and unit tests.
+     *
+     * Keeping normalization, duplicate detection, and list movement outside the
+     * React component makes the "add DSH model route" flow easier to maintain and
+     * lets drag-and-drop reordering be tested without a DOM.
+     * @module dsh-agent-router/lib/route-edit
+     */
+
+    /** Empty DSH route draft used by the add form. */
+    const EMPTY_DSH_ROUTE_INPUT = Object.freeze({
+      provider: '',
+      model: '',
+      reasoningEffort: '',
+      note: '',
+    })
+
+    /**
+     * Normalize a raw add-form value into a route entry.
+     * Returns null when provider or model is empty after trimming.
+     * @param {{ provider?: string, model?: string, reasoningEffort?: string, note?: string }} input
+     */
+    function normalizeDshRouteInput(input) {
+      const provider = String(input?.provider ?? '').trim()
+      const model = String(input?.model ?? '').trim()
+      if (!provider || !model) return null
+      const reasoningEffort = String(input?.reasoningEffort ?? '').trim()
+      const note = String(input?.note ?? '').trim()
+      return {
+        provider,
+        model,
+        ...(reasoningEffort ? { reasoningEffort } : {}),
+        ...(note ? { note } : {}),
+      }
+    }
+
+    /**
+     * Whether the same provider/model/effort route already exists in a tier chain.
+     * @param {Array<Record<string, any>>} list
+     * @param {{ provider: string, model: string, reasoningEffort?: string }} route
+     */
+    function hasDshRoute(list, route) {
+      if (!Array.isArray(list) || !route) return false
+      return list.some(item => item
+        && item.provider === route.provider
+        && item.model === route.model
+        && (item.reasoningEffort || '') === (route.reasoningEffort || ''))
+    }
+
+    /**
+     * Append a normalized route unless an identical entry already exists.
+     * @param {Array<Record<string, any>>} list
+     * @param {{ provider: string, model: string, reasoningEffort?: string, note?: string } | null} route
+     * @returns {{ list: Array<Record<string, any>>, added: boolean }}
+     */
+    function appendDshRoute(list, route) {
+      const current = Array.isArray(list) ? list : []
+      if (!route || hasDshRoute(current, route)) {
+        return { list: current, added: false }
+      }
+      return { list: [...current, route], added: true }
+    }
+
+    /**
+     * Move an item inside a list, clamping the target index. Returns a new array.
+     * @param {Array<any>} list
+     * @param {number} from
+     * @param {number} to
+     */
+    function moveListItem(list, from, to) {
+      if (!Array.isArray(list)) return []
+      const source = Number(from)
+      const target = Number(to)
+      if (!Number.isInteger(source) || !Number.isInteger(target)) return list.slice()
+      if (source < 0 || source >= list.length) return list.slice()
+      const clamped = Math.max(0, Math.min(list.length - 1, target))
+      if (source === clamped) return list.slice()
+      const copy = list.slice()
+      const [item] = copy.splice(source, 1)
+      copy.splice(clamped, 0, item)
+      return copy
+    }
+
+    /**
+     * Limited diagnostics built from the older `getState` endpoint.
+     *
+     * A link-installed plugin can ship a newer browser bundle while the DSH Host
+     * process still runs an older RPC contract. Instead of surfacing a raw
+     * `HTTP 404` for `diagnose`, the UI shows this degraded report plus a clear
+     * "restart DSH" instruction.
+     * @module dsh-agent-router/lib/diagnose-fallback
+     */
+
+    function check(id, status, message, hint) {
+      return { id, status, message, ...(hint ? { hint } : {}) }
+    }
+
+    /**
+     * @param {Record<string, any>} state Result of the legacy `getState` RPC.
+     * @returns {{
+     *   ok: boolean,
+     *   status: 'warn',
+     *   checks: Array<{ id: string, status: 'ok'|'warn'|'fail', message: string, hint?: string }>,
+     *   summary: { ok: number, warn: number, fail: number },
+     *   suggestions: string[],
+     *   degraded: true,
+     * }}
+     */
+    function buildLegacyDoctorReport(state) {
+      const checks = []
+      const catalog = Array.isArray(state?.catalog) ? state.catalog : []
+      const config = state?.config || {}
+      const subagent = state?.subagentModelSelection || {}
+      const localClis = state?.localClis && typeof state.localClis === 'object' ? state.localClis : {}
+
+      checks.push(check(
+        'host-rpc',
+        'warn',
+        'The running Host has not loaded the diagnose endpoint (HTTP 404).',
+        'Fully quit and relaunch DSH so the Host loads the current RPC contract, then run diagnostics again.',
+      ))
+
+      checks.push(check(
+        'dsh-catalog',
+        catalog.length > 0 ? 'ok' : 'fail',
+        catalog.length > 0 ? `${catalog.length} DSH provider(s) reachable.` : 'No DSH LLM providers are registered.',
+        catalog.length > 0 ? undefined : 'Register at least one provider in DSH, or use local CLI routes only.',
+      ))
+
+      if (subagent.available === false) {
+        checks.push(check('subagent-model-selection', 'warn', 'DSH subagent-model-selection is not exposed in this build.'))
+      } else if (subagent.enabled === false) {
+        checks.push(check('subagent-model-selection', 'warn', 'subagent-model-selection-settings is disabled.', 'Enable it and add tier models to allowedModels.'))
+      } else {
+        const allowed = Array.isArray(subagent.allowedModels) ? subagent.allowedModels.length : 0
+        checks.push(check('subagent-model-selection', 'ok', `Enabled with ${allowed} allowed model(s).`))
+      }
+
+      const installed = Object.keys(localClis).filter(name => localClis[name]?.installed)
+      checks.push(check(
+        'local-clis',
+        installed.length > 0 ? 'ok' : 'warn',
+        installed.length > 0 ? `Installed: ${installed.join(', ')}.` : 'No supported local agent CLI was found on PATH.',
+        installed.length > 0 ? undefined : 'Install claude, codex, gemini, or opencode, or keep DSH routes in each tier.',
+      ))
+
+      checks.push(check(
+        'cli-selection',
+        'ok',
+        config.cliSelection === 'adaptive'
+          ? 'CLI selection is adaptive.'
+          : 'CLI selection is static.',
+      ))
+
+      checks.push(check(
+        'local-models',
+        'ok',
+        config.allowLocalModels === true
+          ? 'Local models are enabled; route details need the full diagnose endpoint.'
+          : 'Local/self-hosted models are disabled (default).',
+      ))
+
+      checks.push(check(
+        'cost-meter',
+        'ok',
+        state?.costMeter?.available ? 'dsh-cost-meter linked.' : 'dsh-cost-meter is not installed (optional).',
+      ))
+
+      const summary = { ok: 0, warn: 0, fail: 0 }
+      for (const item of checks) summary[item.status] = (summary[item.status] ?? 0) + 1
+      return {
+        ok: summary.fail === 0,
+        status: 'warn',
+        checks,
+        summary,
+        suggestions: checks.filter(item => item.hint && item.status !== 'ok').map(item => item.hint),
+        degraded: true,
+      }
     }
 
     return {
@@ -563,7 +755,7 @@ window.__ModuleLoader__.load({
           const [activeTier, setActiveTier] = useState('T1')
 
           // Add-form temporary states
-          const [newDsh, setNewDsh] = useState({ provider: '', model: '', reasoningEffort: '', note: '' })
+          const [newDsh, setNewDsh] = useState({ ...EMPTY_DSH_ROUTE_INPUT })
           const [newCli, setNewCli] = useState({ backend: 'claude', model: '', effort: '', note: '' })
           const [testTask, setTestTask] = useState('')
           const [testing, setTesting] = useState(false)
@@ -571,6 +763,8 @@ window.__ModuleLoader__.load({
           const [doctor, setDoctor] = useState(null)
           const [doctorLoading, setDoctorLoading] = useState(false)
           const [showRuns, setShowRuns] = useState(false)
+          const [dragIndex, setDragIndex] = useState(null)
+          const [dragOverIndex, setDragOverIndex] = useState(null)
 
           async function loadState(preserveDraft = false) {
             setLoading(true)
@@ -601,13 +795,46 @@ window.__ModuleLoader__.load({
             })
           }
 
-          function moveItem(list, idx, delta) {
-            const target = idx + delta
-            if (target < 0 || target >= list.length) return list
-            const copy = list.slice()
-            const [item] = copy.splice(idx, 1)
-            copy.splice(target, 0, item)
-            return copy
+          function resetDshDrag() {
+            setDragIndex(null)
+            setDragOverIndex(null)
+          }
+
+          function handleDshDragStart(event, index) {
+            setDragIndex(index)
+            setDragOverIndex(index)
+            if (event?.dataTransfer) {
+              event.dataTransfer.effectAllowed = 'move'
+              try {
+                event.dataTransfer.setData('text/plain', String(index))
+              } catch {}
+            }
+          }
+
+          function handleDshDragOver(event, index) {
+            event.preventDefault()
+            if (event?.dataTransfer) event.dataTransfer.dropEffect = 'move'
+            if (dragOverIndex !== index) setDragOverIndex(index)
+          }
+
+          function handleDshDrop(event, index) {
+            event.preventDefault()
+            const from = dragIndex
+            resetDshDrag()
+            if (from === null || from === index) return
+            updateTier(activeTier, (cur) => ({ ...cur, dsh: moveListItem(cur.dsh, from, index) }))
+          }
+
+          function handleAddDshRoute() {
+            const route = normalizeDshRouteInput(newDsh)
+            if (!route) return
+            if (hasDshRoute(tierCfg.dsh, route)) {
+              setError(t('route_duplicate'))
+              return
+            }
+            setError(null)
+            updateTier(activeTier, (cur) => ({ ...cur, dsh: appendDshRoute(cur.dsh, route).list }))
+            setNewDsh({ ...EMPTY_DSH_ROUTE_INPUT })
           }
 
           async function handleSave() {
@@ -695,10 +922,25 @@ window.__ModuleLoader__.load({
           async function handleDiagnose() {
             setDoctorLoading(true)
             setError(null)
+            setNotice(null)
             try {
               setDoctor(await callRemote('diagnose', {}))
             } catch (err) {
-              setError(describe(err))
+              const message = describe(err)
+              const staleHost = /HTTP 404/.test(message) && message.includes('/diagnose')
+              if (!staleHost) {
+                setError(message)
+                return
+              }
+              // The browser bundle can be newer than the running Host process.
+              // Fall back to the legacy getState snapshot with an explicit hint.
+              try {
+                const snapshot = await callRemote('getState', {})
+                setDoctor(buildLegacyDoctorReport(snapshot))
+                setNotice(t('doctor_host_outdated'))
+              } catch {
+                setError(message)
+              }
             } finally {
               setDoctorLoading(false)
             }
@@ -1010,7 +1252,10 @@ window.__ModuleLoader__.load({
                     key: tier,
                     type: 'button',
                     className: 'dar-tab' + (activeTier === tier ? ' active' : ''),
-                    onClick: () => setActiveTier(tier),
+                    onClick: () => {
+                      setActiveTier(tier)
+                      resetDshDrag()
+                    },
                   }, t('tier_' + tier + '_name')))),
 
                 h('div', { className: 'dar-grid' },
@@ -1034,12 +1279,30 @@ window.__ModuleLoader__.load({
 
                 // DSH routes list
                 h('div', { className: 'dar-box-title' }, t('dsh_routes_title')),
+                h('p', { className: 'dar-sub' }, t('dsh_routes_hint')),
                 tierCfg.dsh.length === 0
                   ? h('p', { className: 'dar-sub' }, t('dsh_routes_empty'))
                   : h('div', { className: 'dar-list' },
                       tierCfg.dsh.map((item, idx) => {
                         const st = dshRouteStatus(item)
-                        return h('div', { key: idx + ':' + item.provider + '/' + item.model, className: 'dar-item' },
+                        const itemKey = item.provider + '/' + item.model + (item.reasoningEffort ? ':' + item.reasoningEffort : '')
+                        return h('div', {
+                          key: itemKey,
+                          className: 'dar-item'
+                            + (dragIndex === idx ? ' dragging' : '')
+                            + (dragOverIndex === idx && dragIndex !== idx ? ' drag-over' : ''),
+                          onDragOver: (event) => handleDshDragOver(event, idx),
+                          onDrop: (event) => handleDshDrop(event, idx),
+                          onDragEnd: resetDshDrag,
+                        },
+                          h('span', {
+                            className: 'dar-drag-handle',
+                            draggable: true,
+                            title: t('drag_handle'),
+                            'aria-label': t('drag_handle'),
+                            onDragStart: (event) => handleDshDragStart(event, idx),
+                            onDragEnd: resetDshDrag,
+                          }, '⋮⋮'),
                           h('div', { className: 'dar-item-main' },
                             h('div', { className: 'dar-row' },
                               h('span', { className: 'dar-item-name' }, (idx + 1) + '. ' + item.provider + '/' + item.model + (item.reasoningEffort ? ' · ' + item.reasoningEffort : '')),
@@ -1050,13 +1313,13 @@ window.__ModuleLoader__.load({
                               type: 'button',
                               className: 'dar-btn small',
                               disabled: idx === 0,
-                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: moveItem(cur.dsh, idx, -1) })),
+                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: moveListItem(cur.dsh, idx, idx - 1) })),
                             }, t('move_up')),
                             h('button', {
                               type: 'button',
                               className: 'dar-btn small',
                               disabled: idx === tierCfg.dsh.length - 1,
-                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: moveItem(cur.dsh, idx, 1) })),
+                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, dsh: moveListItem(cur.dsh, idx, idx + 1) })),
                             }, t('move_down')),
                             h('button', {
                               type: 'button',
@@ -1073,7 +1336,13 @@ window.__ModuleLoader__.load({
                       value: selectedCatalogModel ? selectedCatalogModel.key : '',
                       onChange: (e) => {
                         const hit = catalogOptions.find((x) => x.key === e.target.value)
-                        if (hit) setNewDsh({ ...newDsh, provider: hit.provider, model: hit.model })
+                        if (hit) {
+                          setNewDsh({
+                            ...EMPTY_DSH_ROUTE_INPUT,
+                            provider: hit.provider,
+                            model: hit.model,
+                          })
+                        }
                       },
                     }, [
                       h('option', { key: 'pick', value: '' }, t('catalog_pick')),
@@ -1117,24 +1386,8 @@ window.__ModuleLoader__.load({
                   h('button', {
                     type: 'button',
                     className: 'dar-btn',
-                    disabled: !newDsh.provider.trim() || !newDsh.model.trim(),
-                    onClick: () => {
-                      const prov = newDsh.provider.trim()
-                      const mod = newDsh.model.trim()
-                      if (tierCfg.dsh.some((x) => x.provider === prov && x.model === mod && (x.reasoningEffort || '') === newDsh.reasoningEffort.trim())) {
-                        setError(t('route_duplicate'))
-                        return
-                      }
-                      setError(null)
-                      const entry = {
-                        provider: prov,
-                        model: mod,
-                        ...(newDsh.reasoningEffort.trim() ? { reasoningEffort: newDsh.reasoningEffort.trim() } : {}),
-                        ...(newDsh.note.trim() ? { note: newDsh.note.trim() } : {}),
-                      }
-                      updateTier(activeTier, (cur) => ({ ...cur, dsh: [...cur.dsh, entry] }))
-                      setNewDsh({ provider: '', model: '', reasoningEffort: '', note: '' })
-                    },
+                    disabled: !normalizeDshRouteInput(newDsh),
+                    onClick: handleAddDshRoute,
                   }, t('add_btn'))),
 
                 // CLI routes list
@@ -1160,13 +1413,13 @@ window.__ModuleLoader__.load({
                               type: 'button',
                               className: 'dar-btn small',
                               disabled: idx === 0,
-                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: moveItem(cur.cli, idx, -1) })),
+                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: moveListItem(cur.cli, idx, idx - 1) })),
                             }, t('move_up')),
                             h('button', {
                               type: 'button',
                               className: 'dar-btn small',
                               disabled: idx === tierCfg.cli.length - 1,
-                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: moveItem(cur.cli, idx, 1) })),
+                              onClick: () => updateTier(activeTier, (cur) => ({ ...cur, cli: moveListItem(cur.cli, idx, idx + 1) })),
                             }, t('move_down')),
                             h('button', {
                               type: 'button',
