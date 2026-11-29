@@ -81,7 +81,12 @@ function runPnpm(args, cwd) {
   return new Promise((resolve, reject) => {
     let child
     try {
-      child = spawn(PNPM, args, { cwd, stdio: 'inherit' })
+      child = spawn(PNPM, args, {
+        cwd,
+        stdio: 'inherit',
+        // Node >= 20 on Windows refuses to spawn .cmd shims without a shell.
+        shell: process.platform === 'win32',
+      })
     } catch (error) {
       reject(error)
       return
