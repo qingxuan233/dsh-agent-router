@@ -38,10 +38,21 @@ jobs:
           npm --version
       - name: Plugin activation smoke
         run: npm run smoke:dsh
+      - name: Resolve npm dist-tag from the release tag
+        id: channel
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          case "$tag" in
+            *-alpha.*|*-alpha) channel=alpha ;;
+            *-next.*|*-next) channel=next ;;
+            *) channel=latest ;;
+          esac
+          echo "channel=${channel}" >> "$GITHUB_OUTPUT"
+          echo "Publishing $tag to dist-tag ${channel}"
       # `npm publish` runs the existing prepublishOnly chain:
       # verify -> test -> release:check. Do not duplicate it here.
       - name: Publish to npm (OIDC, provenance)
-        run: npm publish --provenance --access public
+        run: npm publish --provenance --access public --tag "${{ steps.channel.outputs.channel }}"
       - name: Verify published version
         # Registry read replicas can lag behind the write replica for a few
         # minutes. Poll with backoff and --prefer-online so a locally cached

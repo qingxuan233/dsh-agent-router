@@ -14,6 +14,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    outputs:
+      hosts: ${{ steps.matrix.outputs.hosts }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the supported host matrix
+        id: matrix
+        run: |
+          echo "hosts=$(node -e "const c=require('./compatibility.json');process.stdout.write(JSON.stringify(c.supportedHosts.map(h=>h.version)))")" >> "$GITHUB_OUTPUT"
+
   verify:
     timeout-minutes: 20
     strategy:
@@ -35,3 +46,38 @@ jobs:
         run: npm run release:check
       - name: Plugin activation and DSH load smoke
         run: npm run smoke:dsh
+
+  loader:
+    name: Loader ${{ matrix.host }}
+    needs: compatibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        host: ${{ fromJSON(needs.compatibility.outputs.hosts) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check whether the host baseline is published
+        id: host
+        run: |
+          if npm view "@deepseek-ai/dsh@${{ matrix.host }}" version >/dev/null 2>&1; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::@deepseek-ai/dsh@${{ matrix.host }} is not published; skipping this Loader baseline."
+          fi
+      - name: Install host CLI
+        if: steps.host.outputs.available == 'true'
+        run: npm install -g "@deepseek-ai/dsh@${{ matrix.host }}"
+      - name: Pack the plugin and load it in a real profile
+        if: steps.host.outputs.available == 'true'
+        env:
+          DSH_BIN: dsh
+        run: |
+          npm pack
+          spec="file:${GITHUB_WORKSPACE}/$(node -e "const p=require('./package.json');process.stdout.write(p.name+'-'+p.version+'.tgz')")"
+          DSH_PLUGIN_SPEC="$spec" npm run smoke:dsh

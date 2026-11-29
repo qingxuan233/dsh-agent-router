@@ -8,6 +8,38 @@ Releases before `1.7.0` are documented in the git history.
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-11-29
+
+### Added
+
+- `compatibility.json` is the host support matrix (recommended and legacy
+  releases with tracks and platforms). `verify` validates it against
+  `package.json`, the install doctor and `router_status` `doctor` read it, the
+  README (zh/en) renders the table, and CI builds a real-Loader job for every
+  listed host. A baseline whose host package is not published is skipped with
+  an explicit warning instead of failing.
+- Declarative per-tier `toolPolicies` (`allow`/`deny`). Values are validated and
+  sanitized. Because current DSH subagent APIs reject per-child `toolFilter`,
+  plan/dispatch report `toolPolicy: { declared, enforced: false, reason }` and
+  the doctor warns; the plugin never pretends the policy is enforced.
+- `cliSandboxArgs`: per-CLI, per-platform extra argv for sandbox flags, bounded
+  to 8 arguments of 200 characters. Only the named backend and current platform
+  receive them.
+- Same-candidate CLI retry discipline: transient errors are retried at most
+  twice (250 ms/750 ms backoff); timeouts are not retried so a full timeout
+  budget is never tripled.
+- `rankingStrategy`: `healthy` (default, existing EWMA behaviour),
+  `usage-lowest`, and `round-robin`. Explicit CLI chains keep their order.
+- `router_status({ action: "usage" })` aggregates runs dispatched by this
+  plugin by tier — runs, success/failure/cancel, duration, cost, and
+  input/output/cached/reasoning tokens — with optional `format: "csv"`.
+  Sibling plugins keep their own totals, so nothing is double-counted.
+- Release workflow derives the npm dist-tag from the tag: plain versions publish
+  to `latest`, `-next.N` to `next`, and `-alpha.N` to `alpha`. Documented in
+  `docs/RELEASE.md`.
+- CI adds a Loader matrix that installs the packed tarball into an isolated
+  profile for each host baseline in `compatibility.json`.
+
 ## [1.9.5] - 2026-11-29
 
 ### Added

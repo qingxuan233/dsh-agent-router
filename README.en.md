@@ -131,6 +131,8 @@ Install dsh-agent-router into DSH profile "desktop" with these constraints:
 | `peakAvoidance` | `false` | Prefer non-DeepSeek / local CLIs during DeepSeek 2x peak pricing. |
 | `adaptiveRanking` | `true` | Adjust ordering with historical EWMA latency and success rate. |
 | `cliSelection` | `static` | `static` follows the configured CLI chain; `adaptive` also adds installed CLIs and ranks only the auto-added block by history. |
+| `rankingStrategy` | `healthy` | DSH ordering: `healthy` (EWMA health), `usage-lowest` (least historical usage first), or `round-robin` (rotates each dispatch). Explicit CLI chains keep their order. |
+| `cliSandboxArgs` | `{}` | Per-CLI, per-platform extra argv for sandbox flags, e.g. `{ codex: { win32: ["--sandbox", "workspace-write"] } }`. Only the named backend and current platform match; max 8 args, 200 chars each. |
 | `allowLocalModels` | `false` | Include local/self-hosted DSH providers as candidates. |
 | `localProviders` | `[]` | Explicit provider ids treated as local; empty means auto-detect by id/name/baseURL. |
 | `defaultBackground` | `false` | Run external CLI dispatches in the background by default. |
@@ -141,7 +143,41 @@ Install dsh-agent-router into DSH profile "desktop" with these constraints:
 | `maxRuns` | `200` | Recent runs retained in the ledger. |
 | `ledgerFile` | `~/.dsh/agent-router/state.json` | Optional custom ledger path. |
 | `tierLayout` | `default` | `default` merges overrides over the built-in tiers; `custom` makes `tiers` authoritative so removed tiers stay removed. The UI writes `custom`. |
-| `tiers.<id>` | built-in | Each tier has `name` / `description` / `role` (`normal` or `review`) / `minScore` / `maxScore` / `preferBackend` / `escalateTo` / `dsh[]` / `cli[]`. Ids start with a letter and may contain digits, `-`, `_`. |
+| `tiers.<id>` | built-in | Each tier has `name` / `description` / `role` (`normal` or `review`) / `minScore` / `maxScore` / `preferBackend` / `escalateTo` / `dsh[]` / `cli[]`. Ids start with a letter and may contain digits, `-`, `_`. Optional `toolPolicies` is described below. |
+
+### Declarative `toolPolicies` and graceful degradation
+
+A tier may declare which tools its children should be limited to:
+
+```yaml
+T4:
+  toolPolicies:
+    allow: [read, grep, glob]
+    deny: [bash, write, edit]
+```
+
+Current DSH subagent APIs reject per-child `toolFilter`/`persona` and require an Agent Preset. The plugin therefore records and validates the declaration but degrades honestly: `router_plan` / `router_dispatch` return `toolPolicy: { declared: true, enforced: false, reason }`, and the `doctor` action reports a `tool-policies` warning. It never pretends the policy is active. For hard enforcement, create an Agent Preset in DSH and select it with `agentPreset`.
+
+### Tier usage statistics (CSV)
+
+`router_status` now accepts `usage`, counting only runs dispatched by this plugin's own ledger so it never double-counts with `dsh-cost-meter`:
+
+```json
+{ "action": "usage", "format": "csv" }
+```
+
+It returns per-tier runs, success/failure/cancellation, duration, cost, and tokens (input/output/cached/reasoning) plus a `total` row. Without `format` it returns JSON.
+
+### Host compatibility matrix
+
+`compatibility.json` is the single source of truth for host versions and drives the CI Loader matrix, the `doctor`, and this table:
+
+| Host version | Track | Platforms | Notes |
+|---|---|---|---|
+| `0.2.2-rc.5` | recommended | win32 / darwin / linux | Primary CI baseline: packaged files activated by the real Loader. |
+| `0.2.2-rc.1` | legacy | win32 / darwin / linux | Minimum `engines.dsh` version; newer features may require rc.5+. |
+
+`npm run doctor:install` and the `doctor` action both read this file and report the recommended host.
 
 ### Profile example
 

@@ -631,6 +631,34 @@ window.__ModuleLoader__.load({
     const PREFER_BACKENDS = Object.freeze(['auto', 'dsh', 'cli', 'claude', 'codex', 'gemini', 'opencode', 'antigravity'])
     const TIER_CLI_BACKENDS = Object.freeze(['claude', 'codex', 'gemini', 'opencode', 'antigravity'])
 
+    const TOOL_POLICY_NAME = /^[A-Za-z0-9_.:-]{1,80}$/
+    const MAX_POLICY_TOOLS = 32
+
+    /**
+     * Normalize a tier's declarative `toolPolicies` value while rejecting unsafe or
+     * malformed tool names. Kept dependency-free because this module is inlined
+     * into the browser bundle.
+     * @param {unknown} value
+     * @returns {{ allow?: string[], deny?: string[] } | undefined}
+     */
+    function normalizeToolPolicy(value) {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+      const out = {}
+      for (const key of ['allow', 'deny']) {
+        if (!Object.hasOwn(value, key) || !Array.isArray(value[key])) continue
+        const list = []
+        for (const item of value[key]) {
+          if (typeof item !== 'string') continue
+          const name = item.trim()
+          if (!TOOL_POLICY_NAME.test(name) || list.includes(name)) continue
+          list.push(name)
+          if (list.length >= MAX_POLICY_TOOLS) break
+        }
+        if (list.length > 0) out[key] = list
+      }
+      return Object.keys(out).length > 0 ? out : undefined
+    }
+
     const BAND_SCORE_KEY = Object.freeze({ light: 'T1', standard: 'T2', heavy: 'T3', review: 'T4' })
 
     function round(value, digits = 2) {
@@ -789,7 +817,7 @@ window.__ModuleLoader__.load({
 
     const KNOWN_TIER_KEYS = new Set([
       'name', 'label', 'description', 'role', 'minScore', 'maxScore',
-      'preferBackend', 'escalateTo', 'dsh', 'cli',
+      'preferBackend', 'escalateTo', 'dsh', 'cli', 'toolPolicies',
     ])
     const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
@@ -836,6 +864,7 @@ window.__ModuleLoader__.load({
         warnings.push(`档位「${name}」有 ${cliRaw.length - cli.length} 条 CLI 路由后端无效，已忽略`)
       }
       const escalateTo = src.escalateTo !== undefined ? src.escalateTo : base.escalateTo
+      const toolPolicies = normalizeToolPolicy(src.toolPolicies ?? base.toolPolicies)
       return {
         ...extras,
         name,
@@ -847,6 +876,7 @@ window.__ModuleLoader__.load({
         escalateTo: escalateTo === null ? null : (typeof escalateTo === 'string' ? escalateTo : undefined),
         dsh,
         cli,
+        ...(toolPolicies ? { toolPolicies } : {}),
       }
     }
 

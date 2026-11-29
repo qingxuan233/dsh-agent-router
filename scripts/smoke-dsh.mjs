@@ -113,14 +113,31 @@ const profileDir = join(home, 'profiles', 'smoke')
 
 try {
   mkdirSync(join(profileDir, 'node_modules'), { recursive: true })
+  const pluginSpec = process.env.DSH_PLUGIN_SPEC || `link:${root.replace(/\\/g, '/')}`
   const manifest = {
     name: 'dsh-profile-smoke',
     private: true,
-    dependencies: { 'dsh-agent-router': `link:${root.replace(/\\/g, '/')}` },
+    dependencies: { 'dsh-agent-router': pluginSpec },
     dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', 'dsh-agent-router'] } },
   }
   writeFileSync(join(profileDir, 'package.json'), JSON.stringify(manifest, null, 2), 'utf8')
-  symlinkSync(root, join(profileDir, 'node_modules', 'dsh-agent-router'), isWindows ? 'junction' : 'dir')
+  if (process.env.DSH_PLUGIN_SPEC) {
+    // CI installs the packed tarball so the real Loader consumes published files.
+    const npmBin = isWindows ? 'npm.cmd' : 'npm'
+    const install = spawnSync(npmBin, ['install', '--ignore-scripts', '--no-audit', '--no-fund'], {
+      cwd: profileDir,
+      env: process.env,
+      encoding: 'utf8',
+      timeout: 180_000,
+    })
+    if (install.error) throw install.error
+    if (install.status !== 0) {
+      console.error(`${install.stdout || ''}${install.stderr || ''}`.trim())
+      throw new Error(`npm install ${pluginSpec} failed with status ${install.status}`)
+    }
+  } else {
+    symlinkSync(root, join(profileDir, 'node_modules', 'dsh-agent-router'), isWindows ? 'junction' : 'dir')
+  }
 
   const result = runDumpConfig(home, dshBin)
   const output = `${result.stdout || ''}${result.stderr || ''}`

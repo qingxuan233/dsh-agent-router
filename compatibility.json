@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "recommendedHost": "0.2.2-rc.5",
+  "supportedHosts": [
+    {
+      "version": "0.2.2-rc.5",
+      "track": "recommended",
+      "platforms": ["win32", "darwin", "linux"],
+      "notes": "Primary CI baseline: real Loader activation with packaged files."
+    },
+    {
+      "version": "0.2.2-rc.1",
+      "track": "legacy",
+      "platforms": ["win32", "darwin", "linux"],
+      "notes": "Minimum supported release from package.json engines. Kept for compatibility checks; new features may require rc.5+."
+    }
+  ]
+}

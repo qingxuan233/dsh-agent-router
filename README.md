@@ -131,6 +131,8 @@ node node_modules/dsh-agent-router/scripts/profile-maintenance.mjs install --pro
 | `peakAvoidance` | `false` | DeepSeek 2× 峰时优先非 DeepSeek / 本地 CLI。 |
 | `adaptiveRanking` | `true` | 用历史 EWMA 延迟与成功率微调候选顺序。 |
 | `cliSelection` | `static` | `static` 严格按配置链；`adaptive` 自动补充已安装 CLI，仅对自动追加项按历史排序。 |
+| `rankingStrategy` | `healthy` | DSH 候选排序：`healthy`（EWMA 健康度）、`usage-lowest`（历史使用最少优先）、`round-robin`（每次派发轮换）。显式 CLI 链顺序始终不变。 |
+| `cliSandboxArgs` | `{}` | 按 CLI 后端与平台追加沙箱参数，如 `{ codex: { win32: ["--sandbox", "workspace-write"] } }`。只匹配指定后端与当前平台，最多 8 项、每项 200 字符。 |
 | `allowLocalModels` | `false` | 是否把本地/自托管 DSH 模型纳入候选。 |
 | `localProviders` | `[]` | 明确视为本地模型的 Provider ID；留空则按 ID/名称/baseURL 自动识别。 |
 | `defaultBackground` | `false` | 外部 CLI 是否默认后台异步执行。 |
@@ -141,7 +143,41 @@ node node_modules/dsh-agent-router/scripts/profile-maintenance.mjs install --pro
 | `maxRuns` | `200` | 调度账本保留的最近运行记录数。 |
 | `ledgerFile` | `~/.dsh/agent-router/state.json` | 自定义账本路径。 |
 | `tierLayout` | `default` | `default` 表示按 id 合并内置档位；`custom` 表示 `tiers` 为权威集合（删除的档位不会复活）。UI 保存时写入 `custom`。 |
-| `tiers.<id>` | 内置 | 每档包含 `name` / `description` / `role`（`normal` 或 `review`）/ `minScore` / `maxScore` / `preferBackend` / `escalateTo` / `dsh[]` / `cli[]`；id 由字母开头，可含数字、`-`、`_`。 |
+| `tiers.<id>` | 内置 | 每档包含 `name` / `description` / `role`（`normal` 或 `review`）/ `minScore` / `maxScore` / `preferBackend` / `escalateTo` / `dsh[]` / `cli[]`；id 由字母开头，可含数字、`-`、`_`。可选 `toolPolicies`（见下文）。 |
+
+### 声明式 `toolPolicies` 与降级
+
+档位可声明子代理可用的工具范围：
+
+```yaml
+T4:
+  toolPolicies:
+    allow: [read, grep, glob]
+    deny: [bash, write, edit]
+```
+
+当前 DSH 的 subagent API 明确拒绝 per-child `toolFilter`/`persona`，只允许通过 Agent Preset 控制。因此本插件会**记录并校验**声明，但在无法执行时如实降级：`router_plan` / `router_dispatch` 的 `toolPolicy` 返回 `{ declared: true, enforced: false, reason }`，`router_status` 的 `doctor` 给出 `tool-policies` 警告。不会假装策略已生效。需要强制限制时，请在 DSH 中创建 Agent Preset 并用 `agentPreset` 选择。
+
+### 分级用量统计（CSV）
+
+`router_status` 新增 `usage` 动作，只统计本插件账本中自己派发的运行，不会与 `dsh-cost-meter` 的全局统计重复计数：
+
+```json
+{ "action": "usage", "format": "csv" }
+```
+
+返回按档位聚合的运行数、成功/失败/取消、时长、成本与 token（input/output/cached/reasoning），并附 `total` 行。`format` 省略时返回 JSON。
+
+### 宿主兼容矩阵
+
+`compatibility.json` 是宿主版本支持矩阵的唯一来源，驱动 CI 的 Loader 多基线任务、`doctor` 与下表：
+
+| 宿主版本 | 轨道 | 平台 | 说明 |
+|---|---|---|---|
+| `0.2.2-rc.5` | recommended | win32 / darwin / linux | 主 CI 基线：打包产物经真实 Loader 激活。 |
+| `0.2.2-rc.1` | legacy | win32 / darwin / linux | `engines.dsh` 的最低版本；新特性可能要求 rc.5+。 |
+
+`npm run doctor:install` 与 `router_status` 的 `doctor` 都会读取该文件并报告推荐宿主。
 
 ### Profile 预置示例
 

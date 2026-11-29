@@ -31,6 +31,22 @@ assert.ok(pkg.exports?.['./package.json'], 'exports["./package.json"] required')
 assert.ok(pkg.exports?.['./icon'], 'exports["./icon"] required')
 assert.ok(pkg.dshhub?.schemaVersion === 1, 'dshhub.schemaVersion must be 1 (private registry metadata; DSH does not consume dshhub)')
 
+// 1b. Host compatibility matrix drives CI, doctor, and the README table
+const compat = readJson('compatibility.json')
+assert.equal(compat.schemaVersion, 1, 'compatibility.json schemaVersion must be 1')
+assert.ok(Array.isArray(compat.supportedHosts) && compat.supportedHosts.length > 0, 'compatibility.json needs supportedHosts')
+const hostVersions = compat.supportedHosts.map((host) => host.version)
+assert.ok(hostVersions.includes(compat.recommendedHost), 'recommendedHost must be listed in supportedHosts')
+for (const host of compat.supportedHosts) {
+  assert.match(host.version, /^\d+\.\d+\.\d+(?:-[\w.]+)?$/, `invalid host version ${host.version}`)
+  assert.ok(['recommended', 'preview', 'legacy'].includes(host.track), `invalid track for ${host.version}`)
+  assert.ok(Array.isArray(host.platforms) && host.platforms.length > 0, `platforms required for ${host.version}`)
+}
+for (const declared of Object.keys(pkg.dsh?.compatibility?.dshReleases || {})) {
+  assert.ok(hostVersions.includes(declared.replace(/\+$/, '')), `compatibility.json must list dsh.compatibility host ${declared}`)
+}
+assert.ok(pkg.files.includes('compatibility.json'), 'compatibility.json must ship in the package')
+
 // 2. Validate files array covers runtime & docs assets
 for (const reqFile of ['index.js', 'client.js', 'cordis.patch.yml', 'icon.svg', 'LICENSE']) {
   assert.ok(existsSync(join(root, reqFile)), `Missing required file: ${reqFile}`)

@@ -99,6 +99,26 @@ git tag -a v1.9.0 -m "v1.9.0"
 git push origin v1.9.0
 ```
 
+### 5.2.1 分发通道（dist-tag）
+
+发布 workflow 根据 tag 自动选择 npm dist-tag，避免预发布版本覆盖 `latest`：
+
+| tag 形式 | dist-tag | 用途 |
+|---|---|---|
+| `v1.10.0` | `latest` | 稳定版，默认安装通道 |
+| `v1.10.0-next.1` | `next` | 候选版，功能基本冻结，等待验证 |
+| `v1.10.0-alpha.1` | `alpha` | 早期预览，可能随时变更 |
+
+安装对应通道：
+
+```bash
+npm install dsh-agent-router@latest
+npm install dsh-agent-router@next
+npm install dsh-agent-router@alpha
+```
+
+`latest` 只会指向没有预发布后缀的版本；预发布版本必须带 `-next.N` / `-alpha.N`。workflow 会校验 tag 与 `package.json` 版本完全一致。
+
 ### 5.4 失败与回滚
 
 - **workflow 在 publish 前失败**（tag 不匹配、smoke 失败）：修复后提升 patch 版本并重新打 tag；只有在确认 npm 上不存在该版本且维护者明确同意时，才删除远端 tag 后重打，且不要强推 `main`。

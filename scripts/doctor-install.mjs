@@ -105,6 +105,18 @@ function collectChecks(pkgDir, profile) {
   if (!engines.node) add('engines:node', 'warn', 'engines.node is not declared')
   if (!engines.dsh) add('engines:dsh', 'warn', 'engines.dsh is not declared')
 
+  try {
+    const compat = JSON.parse(readFileSync(join(pkgDir, 'compatibility.json'), 'utf8'))
+    const hosts = (compat.supportedHosts || []).map((host) => host.version)
+    if (!hosts.includes(compat.recommendedHost)) {
+      add('compatibility', 'error', 'recommendedHost is not listed in supportedHosts')
+    } else {
+      add('compatibility', 'ok', `recommendedHost ${compat.recommendedHost}; supported ${hosts.join(', ')}`)
+    }
+  } catch {
+    add('compatibility', 'warn', 'compatibility.json is missing or unreadable')
+  }
+
   if (pkg.icon && !existsSync(join(pkgDir, pkg.icon))) {
     add('icon', 'error', `icon ${pkg.icon} does not exist`)
   }
