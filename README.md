@@ -13,7 +13,7 @@
 
 </div>
 
-`dsh-agent-router` 是一个零运行时依赖的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 插件：先判断任务难度（T1–T4），再把任务路由到 **DSH 原生子智能体**或本机 **Claude Code / Codex / Gemini / OpenCode / Antigravity** CLI；带健康冷却、失败升阶、会话续接、Git Worktree 隔离，并在插件详情页可视化配置、保存即生效。
+`dsh-agent-router` 是一个零运行时依赖的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 插件：先按可配置难度档位（默认 T1–T4）判断任务难度，再把任务路由到 **DSH 原生子智能体**或本机 **Claude Code / Codex / Gemini / OpenCode / Antigravity** CLI；带健康冷却、失败升阶、会话续接、Git Worktree 隔离，并在插件详情页可视化配置、保存即生效。
 
 > 一句话：**轻任务别用重模型，重任务别用小模型；本机 CLI 与 DSH 模型统一排队。**
 
@@ -32,16 +32,16 @@
 
 | 能力 | 说明 |
 |---|---|
-| **T1–T4 难度路由** | 轻量检索 / 标准编码 / 困难架构 / 异构审查四档，按任务文本自动定级，也支持显式指定。 |
+| **可配置难度档位（默认 T1–T4）** | 默认轻量检索 / 标准编码 / 困难架构 / 异构审查四档；可套用四档/三档/两档模板，也可增删档位并自定义名称、说明、分数区间、路由链与升阶目标。 |
 | **双执行端统一调度** | DSH 原生模型与 `claude` / `codex` / `gemini` / `opencode` / `antigravity`（`agy`）CLI 共用一条候选链，按优先级与健康度依次尝试。 |
 | **CLI 自适应选择** | `cliSelection: adaptive` 时自动补充本机已安装的 CLI，仅对自动追加的候选做 EWMA 微调；显式配置链始终自上而下依次尝试。 |
 | **可选本地模型** | `allowLocalModels: true` 后，才把 DSH 中已注册的本地/自托管 Provider（Ollama、LM Studio、vLLM 等）纳入候选；默认完全关闭。 |
-| **健康冷却 + 失败升阶** | 失败进入指数退避冷却并顺延下一候选；同档全失败且开启 `autoEscalate` 时自动 T1→T2→T3 升阶。 |
+| **健康冷却 + 失败升阶** | 失败进入指数退避冷却并顺延下一候选；同档全失败且开启 `autoEscalate` 时按配置的下一普通档升阶（默认 T1→T2→T3）。 |
 | **后台异步队列** | `background: true` 走有界并发队列（优先 DSH 原生 `ctx.jobs`），完成后唤醒主对话，支持取消与查看进度。 |
 | **会话续接** | 持久化 `runId`、DSH 子会话 ID 与 CLI `session_id` / `thread_id`，随时对同一上下文追问。 |
 | **Worktree 隔离与合入** | 并发写同一 Git 仓库时自动创建临时 Worktree；支持 `inspect_worktree_diff` / `merge_worktree` / `cleanup_worktree`。 |
 | **生态联动** | 可选读取 `dsh-cost-meter` 预算与峰谷状态、`dsh-context` 主上下文占用，预算紧张时优先低价/本地 CLI。 |
-| **可视化配置 + 环境诊断** | 插件详情页管理全局策略与四档路由链，一键运行诊断检查 catalog、子智能体模型开关、CLI、本地模型与后台队列。 |
+| **可视化配置 + 环境诊断** | 插件详情页管理全局策略、档位布局与各档路由链，一键运行诊断检查 catalog、子智能体模型开关、CLI、本地模型与后台队列。 |
 
 ---
 
@@ -67,7 +67,7 @@ dsh plugin --profile desktop add link:/path/to/dsh-agent-router
 ```
 
 1. 安装或切换来源后 **完整重启一次 DSH**（客户端 bundle 与 Typert RPC 清单会被缓存）。
-2. 打开 **插件 → 已安装 → dsh-agent-router**，在详情页配置四档模型链。
+2. 打开 **插件 → 已安装 → dsh-agent-router**，选择档位方案，并按任务难度维护每一档的模型链。
 3. 点击 **保存配置**，立即热生效；无需重启。
 4. 不确定环境是否就绪时，点 **运行诊断**（或在对话中调用 `router_status` 的 `doctor`）。
 
@@ -96,7 +96,8 @@ dsh plugin --profile desktop add link:/path/to/dsh-agent-router
 | `defaultTimeoutMs` | `300000` | CLI 默认超时。 |
 | `maxRuns` | `200` | 调度账本保留的最近运行记录数。 |
 | `ledgerFile` | `~/.dsh/agent-router/state.json` | 自定义账本路径。 |
-| `tiers.T1–T4` | 内置 | 每档的 `preferBackend` / `escalateTo` / `dsh[]` / `cli[]`。 |
+| `tierLayout` | `default` | `default` 表示按 id 合并内置档位；`custom` 表示 `tiers` 为权威集合（删除的档位不会复活）。UI 保存时写入 `custom`。 |
+| `tiers.<id>` | 内置 | 每档包含 `name` / `description` / `role`（`normal` 或 `review`）/ `minScore` / `maxScore` / `preferBackend` / `escalateTo` / `dsh[]` / `cli[]`；id 由字母开头，可含数字、`-`、`_`。 |
 
 ### Profile 预置示例
 
@@ -136,16 +137,51 @@ dsh plugin --profile desktop add link:/path/to/dsh-agent-router
 
 ---
 
-## 路由模型（T1–T4）
+## 档位模型（默认 T1–T4，可配置）
 
-| 档位 | 典型任务 | 默认策略 |
+不修改配置时仍是原来的四档：
+
+| 档位 | 角色 | 分数区间 | 典型任务 | 默认策略 |
+|---|---|---|---|---|
+| **T1 轻量检索** | normal | 0 – 1.5 | 搜索、文件扫描、日志摘要、格式转换、简单问答 | 低成本 Flash / eco 模型优先，其次快速 CLI。 |
+| **T2 标准开发** | normal | 1.5 – 3 | 明确模块开发、常规 Bug、单测、脚本 | 编码特化模型或 `codex` / `opencode` / `antigravity`。 |
+| **T3 复杂攻坚** | normal | 3 – 无上限 | 跨模块重构、复杂算法、深水区排错 | 旗舰推理模型或 `claude opus`，DSH 与 CLI 均衡。 |
+| **T4 审查验收** | review | 不参与分数映射 | 代码审查、安全审计、交叉验收 | 默认异构模型家族的只读/计划模式 CLI，避免自审自。 |
+
+定级依据包括 review/code/research 意图、复杂工程关键词、任务长度、清单条目数与引用文件数；会忽略否定词后的复杂信号和代码块/日志中的关键词，按领域使用不同权重。置信度较低、接近下一普通档边界且多个复杂度信号一致时会升到下一档（默认仍是 T2→T3）；输出含 `tier`、`tierName`、`confidence`、`confidenceScore` 与可解释的 `signals`/`reasons`。
+
+### 档位模板
+
+插件详情页顶部提供三种一键方案，只调整档位布局与分数区间，同 id 档位保留原有模型链：
+
+| 方案 | 档位 | 适用场景 |
 |---|---|---|
-| **T1 轻量** | 搜索、文件扫描、日志摘要、格式转换、简单问答 | 低成本 Flash / eco 模型优先，其次快速 CLI。 |
-| **T2 标准** | 明确模块开发、常规 Bug、单测、脚本 | 编码特化模型或 `codex` / `opencode` / `antigravity`。 |
-| **T3 困难** | 跨模块重构、复杂算法、深水区排错 | 旗舰推理模型或 `claude opus`，DSH 与 CLI 均衡。 |
-| **T4 审查** | 代码审查、安全审计、交叉验收 | 默认异构模型家族的只读/计划模式 CLI，避免自审自。 |
+| **默认四档** | T1(0–1.5) / T2(1.5–3) / T3(3–∞) / T4(review) | 与旧版行为完全一致，推荐大多数用户。 |
+| **精简三档** | T1(0–2) / T2(2–∞) / T4(review) | 不想维护中间档，但需要独立审查档。 |
+| **极速两档** | T1(0–2.5) / T3(2.5–∞) | 只分“快速/深度”；审查意图自动回退到最高普通档。 |
 
-定级依据包括 review/code/research 意图、复杂工程关键词、任务长度、清单条目数与引用文件数；会忽略否定词后的复杂信号和代码块/日志中的关键词，按领域使用不同权重，置信度较低且多个复杂度信号一致时会从 T2 升到 T3；输出含 `confidence`、`confidenceScore` 与可解释的 `signals`/`reasons`。
+### 新增与删除档位
+
+- **新增**：输入档位名称并选择模板（空白普通档 / 轻量 / 标准 / 困难 / 审查档），插件自动生成 id 和分数区间；新增在末尾时会自动收窄上一档的无上限区间。
+- **删除**：删除前需要确认；至少保留一个普通档；指向被删档位的 `escalateTo` 会自动改到被删档位的升阶目标或下一普通档。
+- **审查档**：`role: review`，不参与分数映射，仅承接 review/audit 意图；没有审查档时审查任务回退到最高普通档。
+- **升阶目标**：下拉框显示档位名称；普通档可指向任意其他档位，审查档默认不升阶。
+
+### 分数区间（进阶设置）
+
+- 普通档使用 `[minScore, maxScore)`；`maxScore` 留空表示无上限。
+- 分数区间默认收在“进阶设置”里，普通用户无需修改；非法区间、重名、无普通档会被保存前校验和服务端校验同时拦住。
+- 区间允许留空档（例如 0–1、2–3），不要求连续。
+
+### 从 configVersion 1 迁移
+
+旧配置（`configVersion: 1`、只有 T1–T4 路由链）会自动迁移到 `configVersion: 2`：
+
+- 旧 `label` 自动转为档位 `name`，并补齐 `description`、`role`、`minScore`、`maxScore`；
+- T4 识别为审查档（`role: review`），不参与分数映射；
+- 缺失档位按默认四档补齐，用户已有的 `dsh` / `cli` / `preferBackend` / `escalateTo` 保留；
+- 未知字段保留；首次在 UI 保存后写入 `tierLayout: custom` 与完整档位，之后删除的档位不会因合并而复活；
+- 迁移在启动时内存生效，因此旧 YAML 在首次保存前仍显示 `configVersion: 1`，行为不受影响。
 
 ---
 

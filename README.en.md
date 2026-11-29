@@ -13,7 +13,7 @@
 
 </div>
 
-`dsh-agent-router` is a zero-runtime-dependency [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin. It classifies task difficulty (T1–T4), then routes the work either to **DSH native subagents** or to local **Claude Code / Codex / Gemini / OpenCode** CLIs, with health cooldowns, failure escalation, session resume, Git worktree isolation, and a visual editor inside the DSH Plugin Detail page.
+`dsh-agent-router` is a zero-runtime-dependency [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin. It classifies task difficulty against configurable tiers (default T1–T4), then routes the work either to **DSH native subagents** or to local **Claude Code / Codex / Gemini / OpenCode** CLIs, with health cooldowns, failure escalation, session resume, Git worktree isolation, and a visual editor inside the DSH Plugin Detail page.
 
 > In one line: **don't burn a frontier model on a light task, and don't hand a hard task to the cheapest model; queue DSH models and local CLIs through one policy.**
 
@@ -32,16 +32,16 @@
 
 | Feature | Description |
 |---|---|
-| **T1–T4 difficulty routing** | Light / Standard / Hard / Review tiers, auto-classified from task text with explicit overrides. |
+| **Configurable tiers (default T1–T4)** | Default Light / Standard / Hard / Review presets; apply a 4/3/2-tier layout or add, remove, rename, and re-range tiers with custom routing chains and escalation targets. |
 | **One chain for both executors** | DSH native models and `claude` / `codex` / `gemini` / `opencode` / `antigravity` (`agy`) CLIs share one ordered candidate chain. |
 | **Adaptive CLI selection** | `cliSelection: adaptive` adds installed CLIs and re-ranks only the auto-added block by EWMA; your explicit chain is always tried top to bottom. |
 | **Optional local models** | Only with `allowLocalModels: true` are already-registered local/self-hosted DSH providers (Ollama, LM Studio, vLLM, …) considered. Disabled by default. |
-| **Cooldowns + escalation** | Exponential-backoff cooldowns and automatic T1→T2→T3 escalation when a whole tier fails. |
+| **Cooldowns + escalation** | Exponential-backoff cooldowns; when a whole tier fails, escalation follows the configured next normal tier (default T1→T2→T3). |
 | **Async background queue** | `background: true` uses a bounded queue (prefers DSH `ctx.jobs`), wakes the parent on completion, and supports cancel/progress. |
 | **Session resume** | Persists `runId`, DSH child session ids, and CLI `session_id` / `thread_id` for follow-ups. |
 | **Worktree isolation** | Auto-creates a temporary worktree for concurrent writes in a Git repo, with `inspect_worktree_diff` / `merge_worktree` / `cleanup_worktree`. |
 | **Ecosystem links** | Optionally reads `dsh-cost-meter` budget/peak state and `dsh-context` pressure to prefer cheap or local routes. |
-| **Visual config + diagnostics** | Manage global policy and all four tier chains in-app, then run a one-click environment doctor. |
+| **Visual config + diagnostics** | Manage global policy, tier layout, and every tier chain in-app, then run a one-click environment doctor. |
 
 ---
 
@@ -67,7 +67,7 @@ dsh plugin --profile desktop add link:/path/to/dsh-agent-router
 ```
 
 1. **Fully restart DSH** after installing or switching package paths (client bundle and Typert RPC manifest are cached).
-2. Open **Plugins → Installed → dsh-agent-router** and adjust the four tier chains.
+2. Open **Plugins → Installed → dsh-agent-router**, pick a tier layout, and adjust each tier chain.
 3. Click **Save Configuration**; changes apply immediately without restart.
 4. If unsure, click **Run diagnostics**, or call `router_status` with `doctor`.
 
@@ -96,7 +96,8 @@ dsh plugin --profile desktop add link:/path/to/dsh-agent-router
 | `defaultTimeoutMs` | `300000` | Default CLI timeout. |
 | `maxRuns` | `200` | Recent runs retained in the ledger. |
 | `ledgerFile` | `~/.dsh/agent-router/state.json` | Optional custom ledger path. |
-| `tiers.T1–T4` | built-in | Per-tier `preferBackend` / `escalateTo` / `dsh[]` / `cli[]`. |
+| `tierLayout` | `default` | `default` merges overrides over the built-in tiers; `custom` makes `tiers` authoritative so removed tiers stay removed. The UI writes `custom`. |
+| `tiers.<id>` | built-in | Each tier has `name` / `description` / `role` (`normal` or `review`) / `minScore` / `maxScore` / `preferBackend` / `escalateTo` / `dsh[]` / `cli[]`. Ids start with a letter and may contain digits, `-`, `_`. |
 
 ### Profile example
 
@@ -136,16 +137,51 @@ The provider must already be **registered in DSH `ctx.llm`** and able to list mo
 
 ---
 
-## Routing model (T1–T4)
+## Tier model (default T1–T4, configurable)
 
-| Tier | Typical work | Default strategy |
+Without any config change the original four tiers still apply:
+
+| Tier | Role | Score range | Typical work | Default strategy |
+|---|---|---|---|---|
+| **T1 Light** | normal | 0 – 1.5 | search, file scan, log summary, format conversion, simple Q&A | Low-cost Flash/eco models first, then fast CLIs. |
+| **T2 Standard** | normal | 1.5 – 3 | scoped implementation, normal bugs, unit tests, scripts | Coding-specialized models or `codex` / `opencode` / `antigravity`. |
+| **T3 Hard** | normal | 3 – no limit | cross-module refactors, complex algorithms, deep debugging | Frontier reasoning models or `claude opus`, balanced DSH/CLI. |
+| **T4 Review** | review | excluded from score mapping | code review, security audit, cross-validation | Heterogeneous-family read-only/plan CLIs to avoid self-review. |
+
+Classification uses review/code/research intent, hard-engineering keywords, task length, checklist size, and referenced file count. Negated hard signals and pasted code/log blocks are ignored, domain-specific weights keep read-only research lighter, and low confidence near the next normal-tier boundary promotes when several complexity signals agree (default remains T2→T3). Output includes `tier`, `tierName`, `confidence`, `confidenceScore`, and explainable `signals`/`reasons`.
+
+### Tier layout presets
+
+The Plugin Detail page offers three one-click layouts. Only names and score ranges change; tiers with the same id keep their model chains:
+
+| Layout | Tiers | When to use |
 |---|---|---|
-| **T1 Light** | search, file scan, log summary, format conversion, simple Q&A | Low-cost Flash/eco models first, then fast CLIs. |
-| **T2 Standard** | scoped implementation, normal bugs, unit tests, scripts | Coding-specialized models or `codex` / `opencode` / `antigravity`. |
-| **T3 Hard** | cross-module refactors, complex algorithms, deep debugging | Frontier reasoning models or `claude opus`, balanced DSH/CLI. |
-| **T4 Review** | code review, security audit, cross-validation | Heterogeneous-family read-only/plan CLIs to avoid self-review. |
+| **Default 4-tier** | T1(0–1.5) / T2(1.5–3) / T3(3–∞) / T4(review) | Same behavior as the old version; recommended for most users. |
+| **Compact 3-tier** | T1(0–2) / T2(2–∞) / T4(review) | Skip the middle tier but keep a dedicated review tier. |
+| **Fast 2-tier** | T1(0–2.5) / T3(2.5–∞) | Only “fast” and “deep”; review intent falls back to the highest normal tier. |
 
-Classification uses review/code/research intent, hard-engineering keywords, task length, checklist size, and referenced file count. Negated hard signals and pasted code/log blocks are ignored, domain-specific weights keep read-only research lighter, and low confidence near the T2/T3 boundary promotes to T3; output includes `confidence`, `confidenceScore`, and explainable `signals`/`reasons`.
+### Adding and removing tiers
+
+- **Add**: enter a name and choose a template (blank normal / light / standard / hard / review). The plugin generates the id and score range; appending after an unbounded tier automatically caps that tier's upper bound.
+- **Remove**: confirmation required; at least one normal tier must remain; any `escalateTo` pointing at the removed tier is rewritten to its escalation target or the next normal tier.
+- **Review tier**: `role: review`; excluded from score mapping and only selected for review/audit intent. If no review tier exists, review tasks use the highest normal tier.
+- **Escalation**: the dropdown shows tier names; normal tiers may target any other tier, and review tiers default to no escalation.
+
+### Score ranges (advanced)
+
+- Normal tiers use `[minScore, maxScore)`; leave `maxScore` blank for no upper limit.
+- Ranges stay under “Advanced settings”; most users never need them. Invalid ranges, duplicate names, and a missing normal tier are rejected both by the UI and the Host.
+- Gaps between ranges are allowed; ranges do not have to be contiguous.
+
+### Migrating from configVersion 1
+
+Old configs (`configVersion: 1`, only T1–T4 chains) migrate automatically to `configVersion: 2`:
+
+- Old `label` becomes `name`; `description`, `role`, `minScore`, and `maxScore` are filled in.
+- T4 is recognized as the review tier (`role: review`) and is excluded from score mapping.
+- Missing tiers are filled from the default four-tier preset; user `dsh` / `cli` / `preferBackend` / `escalateTo` values are preserved.
+- Unknown fields are preserved. The first UI save writes `tierLayout: custom` plus the complete tier map; afterwards removed tiers stay removed.
+- Migration happens in memory at startup, so the YAML may still show `configVersion: 1` until the first save; behavior is unaffected.
 
 ---
 
