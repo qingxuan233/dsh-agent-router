@@ -1,115 +1,230 @@
+<div align="center">
+
 # dsh-agent-router
+
+**按任务难度把工作分给对的模型：DSH 原生子智能体 + 本机 Agent CLI 的统一路由器**
+
+[![Node](https://img.shields.io/badge/node-%3E%3D24.9.0-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![DSH](https://img.shields.io/badge/DSH-0.2.2--rc.x-4f46e5)](https://github.com/deepseek-ai/deepseek-harness)
+[![dependencies](https://img.shields.io/badge/runtime%20dependencies-0-0ea5e9)](#开发与验证)
+[![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 中文 | [English](README.en.md)
 
-一个零外部依赖的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 插件包：把**本机多 Agent 协同**（DSH 原生子智能体 + 本机 `claude` / `codex` / `gemini` / `opencode` CLI）与**按任务难度自动模型路由（T1–T4）**整合到同一套工作流里，并支持在 **DSH 插件详情页直接可视化配置与热生效**。
+</div>
+
+`dsh-agent-router` 是一个零运行时依赖的 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 插件：先判断任务难度（T1–T4），再把任务路由到 **DSH 原生子智能体**或本机 **Claude Code / Codex / Gemini / OpenCode** CLI；带健康冷却、失败升阶、会话续接、Git Worktree 隔离，并在插件详情页可视化配置、保存即生效。
+
+> 一句话：**轻任务别用重模型，重任务别用小模型；本机 CLI 与 DSH 模型统一排队。**
+
+---
+
+## 为什么需要它
+
+- **成本与延迟**：搜索、摘要、改文档不需要旗舰模型；跨模块重构和审查也不该交给最便宜的模型。
+- **能力边界**：DSH 原生子智能体与外部 CLI 各有长短，手动切换容易中断上下文、丢失会话。
+- **可控性**：路由失败要能自动降级/升阶，连续失败要能熔断，长任务要能后台跑、可取消、可续接。
+- **可视化**：不用手写 YAML，在插件详情页直接调整每档模型链并热保存。
 
 ---
 
 ## 核心能力
 
-- **四档难度路由（T1–T4）**：
-  - **T1（轻量检索/摘要）**：文件扫描、日志摘要、格式转换 → 优先派给低成本 Flash 模型（如 `deepseek-v4.1-flash-eco`、`glm-5.3-flash`、`mimo-v2.6-flash` 或 `gemini flash`）。
-  - **T2（标准编码/单测）**：明确模块开发、常规 Bug 修复、单元测试 → 派给编码特化模型或 `codex` / `opencode`。
-  - **T3（困难架构/复杂排错）**：跨模块重构、复杂算法、深水区排查 → 派给旗舰推理模型（如 `gemini-4-hydrogen-high`、`deepseek-v4-pro`）或 `claude opus`。
-  - **T4（异构交叉审查/验收）**：代码审查、安全审计 → 默认切到不同模型家族的外部 CLI（`claude plan` / `codex read-only` / `gemini pro`）做独立验收。
-- **插件详情页可视化配置（保存即热生效）**：
-  - 在 DSH **插件 → 已安装 → dsh-agent-router 详情页** 顶部直接管理全局策略与 T1–T4 各档优先级链；
-  - 自动拉取 DSH `ctx.llm` 目录与本机 `claude` / `codex` / `gemini` / `opencode` 配置文件中的可用模型供下拉选择，无需手写 YAML。
-- **CLI 模型真实传参 + Windows 包装器直解**：
-  - 支持给 `claude`（`--model` / `--effort`）、`codex`（`-m` / `-c model_provider` / `-c model_reasoning_effort`）、`gemini`（`-m` / `--skip-trust`）、`opencode`（`-m provider/model` / `--variant`）精确下发路由指定的模型；
-  - 在 Windows 下直接解析 npm `.cmd` 包装器到底层 `.exe` 或 `node <script>`，避免长 Prompt、换行和中文经过 `cmd.exe` 时被截断或乱码。
-- **健康冷却降级 + 失败自动升阶**：
-  - 路由失败自动进入指数退避冷却，顺延切换同档下一个健康候选；
-  - 同档候选全部失败且开启 `auto_escalate` 时，自动从 `T1 → T2` 或 `T2 → T3` 升阶重试。
-- **跨后端会话续接（`router_continue`）**：
-  - 持久化每个任务的 `runId`、DSH 子会话 ID 与 CLI 的 `session_id` / `thread_id`，支持随时对同一上下文追问纠偏。
-- **并发写保护与 Git Worktree 隔离**：
-  - 显式设置 `use_worktree: true`，或在同目录已有进行中的 CLI 写任务且位于 Git 仓库时自动开启临时 Worktree 分支隔离，结束后返回 `git diff --stat` 供主脑审查合入。
-- **生态联动（`dsh-cost-meter` + `dsh-context`）**：
-  - 若本机已安装 `dsh-cost-meter`，自动读取预算水位与 DeepSeek 峰谷 2× 计费状态：预算接近上限或超限时优先切换低成本/本地 CLI 路由，并支持开启峰时自动避让；插件详情页也会同步展示今日费用、预算进度与峰谷状态。
-  - 联动主会话上下文占用率：当主窗口占用 ≥ 65% 时自动给出卸载提示，引导将重型探索/编码任务派给独立上下文的子智能体或 CLI，保护主对话不触发过早压缩；DSH 原生子智能体也自动出现在 `dsh-context` 的 Fleet 网络视图中。
-- **Profile 原生配置 + 异步 CLI 队列 + Worktree 闭环（v1.3.0+）**：
-  - 原生导出标准 `Config` Schema（`status: "schema"`），配置优先通过 DSH `configEditor` 同步至 Profile `cordis.patch.yml`，并支持从旧版 `state.json` 一键迁移。
-  - `router_dispatch` 支持 `background: true` 走有界并发异步队列，结束后自动唤醒主对话；提供 `router_dispatch` 自定义工具卡片、`inspect_worktree_diff` 冲突预检、`merge_worktree` 一键安全合入与 EWMA 自适应排序。
+| 能力 | 说明 |
+|---|---|
+| **T1–T4 难度路由** | 轻量检索 / 标准编码 / 困难架构 / 异构审查四档，按任务文本自动定级，也支持显式指定。 |
+| **双执行端统一调度** | DSH 原生模型与 `claude` / `codex` / `gemini` / `opencode` CLI 共用一条候选链，按优先级与健康度依次尝试。 |
+| **CLI 自适应选择** | `cliSelection: adaptive` 时自动补充本机已安装的 CLI，并用历史 EWMA 延迟/成功率微调顺序；`static` 则严格按配置链。 |
+| **可选本地模型** | `allowLocalModels: true` 后，才把 DSH 中已注册的本地/自托管 Provider（Ollama、LM Studio、vLLM 等）纳入候选；默认完全关闭。 |
+| **健康冷却 + 失败升阶** | 失败进入指数退避冷却并顺延下一候选；同档全失败且开启 `autoEscalate` 时自动 T1→T2→T3 升阶。 |
+| **后台异步队列** | `background: true` 走有界并发队列（优先 DSH 原生 `ctx.jobs`），完成后唤醒主对话，支持取消与查看进度。 |
+| **会话续接** | 持久化 `runId`、DSH 子会话 ID 与 CLI `session_id` / `thread_id`，随时对同一上下文追问。 |
+| **Worktree 隔离与合入** | 并发写同一 Git 仓库时自动创建临时 Worktree；支持 `inspect_worktree_diff` / `merge_worktree` / `cleanup_worktree`。 |
+| **生态联动** | 可选读取 `dsh-cost-meter` 预算与峰谷状态、`dsh-context` 主上下文占用，预算紧张时优先低价/本地 CLI。 |
+| **可视化配置 + 环境诊断** | 插件详情页管理全局策略与四档路由链，一键运行诊断检查 catalog、子智能体模型开关、CLI、本地模型与后台队列。 |
 
 ---
 
 ## 提供工具
 
-| 工具 | 说明 |
+| 工具 | 用途 |
 |---|---|
-| `router_plan` | 预览任务自动定级结果（T1–T4）、置信度、健康候选链与 EWMA/预算调优说明，不实际执行。 |
-| `router_dispatch` | 按难度路由并执行任务，支持自动降级、失败升阶、`background: true` 异步队列、会话保存与 Worktree 隔离。 |
-| `router_continue` | 按 `run_id` 续接已有的 DSH 子智能体或本地 CLI 会话。 |
-| `router_status` | 查看 CLI/配置/队列状态、活跃后台任务（`active_jobs`/`cancel_run`）、Worktree 审查与合入（`inspect_worktree_diff`/`merge_worktree`/`cleanup_worktree`/`prune_worktrees`）。 |
-
-> 完整架构设计与后续接力计划见 [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)。
+| `router_plan` | 只做定级与候选预演（含置信度、阻塞原因、冷却、EWMA/预算提示），不执行任务。 |
+| `router_dispatch` | 按难度路由并执行任务；支持降级、升阶、后台队列、会话保存与 Worktree 隔离。 |
+| `router_continue` | 用 `run_id` 或子智能体名续接 DSH 子会话 / CLI 会话。 |
+| `router_status` | 查看概览、运行记录、配置、后台任务、Worktree 操作；新增 `action: "doctor"` 环境诊断。 |
 
 ---
 
-## 安装与升级注意事项
-
-通过 DSH 界面 **插件 → 添加插件 → 安装第三方插件** 填入 Git 地址或本地路径：
+## 快速开始
 
 ```bash
 # 从 GitHub 安装
 dsh plugin --profile desktop add git+https://github.com/qingxuan233/dsh-agent-router.git
 
-# 或本地软链开发安装
+# 或本地开发软链
 dsh plugin --profile desktop add link:/path/to/dsh-agent-router
 ```
 
-> **重要提示**：如果此前曾安装过不带界面或从另一目录切换路径安装，DSH 会缓存插件清单（`dsh.client` 与 `./typert`）。**安装或切换来源后请彻底重启一次 DSH**，随后打开 **插件 → 已安装 → dsh-agent-router** 即可在描述下方看到配置面板。
->
-> **关于清单字段**：`package.json` 中的 `dshhub` 是本仓库私有 registry 元数据，DSH 本身不消费该字段；DSH 官方插件市场使用独立的 `index.json`（`format: 1`）。`npm run verify` 对 `dshhub` 的检查仅用于本仓库内部一致性。
->
-> **运行环境**：与 DSH 一致，要求 Node.js `>=24.9.0`。
+1. 安装或切换来源后 **完整重启一次 DSH**（客户端 bundle 与 Typert RPC 清单会被缓存）。
+2. 打开 **插件 → 已安装 → dsh-agent-router**，在详情页配置四档模型链。
+3. 点击 **保存配置**，立即热生效；无需重启。
+4. 不确定环境是否就绪时，点 **运行诊断**（或在对话中调用 `router_status` 的 `doctor`）。
+
+> 运行环境：Node.js `>= 24.9.0`，DSH `>= 0.2.2-rc.1 < 0.3.0-0`。
 
 ---
 
-## 使用与配置说明
+## 配置
 
-### 1. 插件详情页可视化维护（推荐）
+### 全局字段
 
-打开 **插件 → 已安装 → dsh-agent-router**（或点击组件行 `agent-router` 的配置入口），即可维护：
-- **本机 CLI 状态与默认模型**：显示已探测的 `claude` / `codex` / `gemini` / `opencode` 及各自配置文件中的默认模型。
-- **全局策略**：默认执行端倾向、失败自动升阶开关、冷却时长与 CLI 超时。
-- **T1–T4 路由表**：切换档位标签页，对 DSH 模型链与本地 CLI 链上移/下移调序、删除或从下拉框新增具体模型。未给 CLI 指定 `model` 时，列表会标注其将继承的 CLI 默认模型。
-- **配置存储与热生效**：点击「保存配置」后立即写入 `~/.dsh/agent-router/state.json` 并热更新，**无需重启 DSH**。
+| 字段 | 默认 | 说明 |
+|---|---|---|
+| `preferBackend` | `auto` | 全局执行端倾向：`auto` / `dsh` / `cli` / 具体 CLI 名。 |
+| `autoEscalate` | `true` | 同档候选全部失败时是否自动升阶。 |
+| `budgetGuard` | `true` | 联动 `dsh-cost-meter`，预算接近上限时优先低价/本地路由。 |
+| `peakAvoidance` | `false` | DeepSeek 2× 峰时优先非 DeepSeek / 本地 CLI。 |
+| `adaptiveRanking` | `true` | 用历史 EWMA 延迟与成功率微调候选顺序。 |
+| `cliSelection` | `static` | `static` 严格按配置链；`adaptive` 自动补充已安装 CLI 并按历史排序。 |
+| `allowLocalModels` | `false` | 是否把本地/自托管 DSH 模型纳入候选。 |
+| `localProviders` | `[]` | 明确视为本地模型的 Provider ID；留空则按 ID/名称/baseURL 自动识别。 |
+| `defaultBackground` | `false` | 外部 CLI 是否默认后台异步执行。 |
+| `useNativeJobs` | `true` | 后台任务优先使用 DSH `ctx.jobs`，不可用时回退内置队列。 |
+| `maxConcurrentCli` | `3` | 后台 CLI 最大并发数。 |
+| `cooldownMs` | `180000` | 路由失败后的基础冷却时长（指数退避）。 |
+| `defaultTimeoutMs` | `300000` | CLI 默认超时。 |
+| `maxRuns` | `200` | 调度账本保留的最近运行记录数。 |
+| `ledgerFile` | `~/.dsh/agent-router/state.json` | 自定义账本路径。 |
+| `tiers.T1–T4` | 内置 | 每档的 `preferBackend` / `escalateTo` / `dsh[]` / `cli[]`。 |
 
-### 2. 通过 profile `cordis.patch.yml` 预置（可选）
+### Profile 预置示例
 
 ```yaml
 - id: agent-router
   config:
-    cooldownMs: 180000
-    defaultTimeoutMs: 300000
+    preferBackend: auto
     autoEscalate: true
-    preferBackend: auto   # auto | dsh | cli | claude | codex | gemini | opencode
+    cliSelection: adaptive
+    allowLocalModels: false   # 需要本地模型时再打开
     tiers:
       T1:
         preferBackend: dsh
         dsh:
           - { provider: deepseek-account, model: deepseek-chat }
       T3:
+        preferBackend: auto
         cli:
           - { backend: claude, model: opus, effort: high }
 ```
 
-> 若希望 DSH 原生 `subagent` 切换到多档模型，请确保同时在 profile 的 `subagent-model-selection-settings` 中把对应模型加入 `allowedModels`。
+### 启用本地模型（可选）
+
+```yaml
+- id: agent-router
+  config:
+    allowLocalModels: true
+    localProviders: []        # 留空自动识别 ollama / lmstudio / vllm 等
+    tiers:
+      T1:
+        preferBackend: dsh
+        dsh:
+          - { provider: ollama, model: qwen2.5-coder }
+```
+
+前提：该本地 Provider 必须**已经注册在 DSH `ctx.llm`**，并能列出模型；插件不负责启动模型服务、不代理请求、不保存任何凭据。
 
 ---
 
-## 验证测试
+## 路由模型（T1–T4）
 
-```bash
-node --test --test-isolation=none test/router.test.mjs
+| 档位 | 典型任务 | 默认策略 |
+|---|---|---|
+| **T1 轻量** | 搜索、文件扫描、日志摘要、格式转换、简单问答 | 低成本 Flash / eco 模型优先，其次快速 CLI。 |
+| **T2 标准** | 明确模块开发、常规 Bug、单测、脚本 | 编码特化模型或 `codex` / `opencode`。 |
+| **T3 困难** | 跨模块重构、复杂算法、深水区排错 | 旗舰推理模型或 `claude opus`，DSH 与 CLI 均衡。 |
+| **T4 审查** | 代码审查、安全审计、交叉验收 | 默认异构模型家族的只读/计划模式 CLI，避免自审自。 |
 
-# 真实 DSH 加载冒烟（未安装 dsh 时自动跳过）
-npm run smoke:dsh
+定级依据包括：review/code/research 意图、复杂工程关键词、任务长度、清单条目数、引用文件数；输出含 `confidence` 与可解释 `reasons`。
+
+---
+
+## CLI 自适应选择
+
+- **static（默认）**：完全遵循每档 `cli[]` 的顺序，只过滤未安装的 CLI，行为最可预期。
+- **adaptive**：在配置链基础上：
+  1. 自动追加本机已安装但未写入配置的 CLI（按档位启发式排序）；
+  2. 用 `router_continue` / `router_dispatch` 累积的 EWMA 延迟与近期成功率重排；
+  3. 不改变你显式配置的 `model` / `effort`。
+- 所有 CLI 都必须自行安装并完成登录；插件只探测 `PATH` 与本地配置文件，不读取 token。
+
+---
+
+## 环境诊断与故障排查
+
+在插件详情页点 **运行诊断**，或让 Agent 调用：
+
+```json
+{ "action": "doctor" }
 ```
 
-## 许可证
+`router_status` 会逐项检查：DSH `ctx.llm` 目录、`subagent-model-selection` 开关、本机 CLI、CLI 选择模式、本地模型、`ctx.jobs`、`dsh-cost-meter`、账本与后台队列，并给出可操作建议。
+
+| 现象 | 排查 |
+|---|---|
+| 设置页空白 / `service unavailable` | 更新后完整重启 DSH；确认插件已启用；运行诊断查看 RPC 是否挂载。 |
+| 原生子智能体不换模型 | 开启 `subagent-model-selection-settings`，并把目标模型加入 `allowedModels`。 |
+| CLI 显示未安装 | 确认命令在 `PATH` 中、已登录；Windows 下插件会解析 `.cmd` 包装器。 |
+| 本地模型没有出现 | 确认 Provider 已在 DSH `ctx.llm` 注册且能列出模型；必要时在 `localProviders` 显式填写。 |
+| Worktree 未创建 | 目录不是 Git 仓库，或当前为只读权限；非 Git 目录会降级为普通执行。 |
+| 路由一直冷却 | 用 `router_status` 的 `clear_cooldowns`，或检查最近的失败原因。 |
+
+---
+
+## 适用边界（明确不做什么）
+
+**适用**
+
+- 在 DSH 中按难度分配 DSH 原生模型 / 本机 Agent CLI。
+- 需要失败降级、升阶、熔断、会话续接、后台队列与 Worktree 隔离的多 Agent 工作流。
+- 已自行安装并登录本机 CLI，或已在 DSH 注册本地/远程模型的用户。
+
+**不适用 / 不负责**
+
+- **不代理模型请求**：不内置 HTTP 网关、不转发 API、不管理 API Key。
+- **不托管或下载模型**：本地模型必须由用户先在 DSH 中注册并运行。
+- **不替代 DSH 生命周期管理**：插件只调用 `startActivation` / `sendMessage`，遵循 DSH 的深度、权限与 allowlist 限制。
+- **不保证 CLI 可用性**：CLI 的安装、登录、配额、版本兼容由用户负责。
+- **不修改业务代码**：除被派发的子智能体/CLI 自身产生的改动外，插件不做代码编辑。
+- **Worktree 仅限 Git 仓库**：非 Git 目录、裸仓库或权限不足时会降级。
+- **不是通用任务队列**：后台队列面向本插件的 CLI/子智能体派发，不承接任意 DSH 任务。
+
+---
+
+## 安全与隐私
+
+- 账本只写入 `~/.dsh/agent-router/state.json`（可用 `ledgerFile` 覆盖），记录运行状态、冷却与聚合指标。
+- CLI 探测只读取常见配置文件的**模型名**与默认模型，不读取或上报密钥。
+- 本地模型识别只基于 Provider ID / 名称 / baseURL 字符串匹配，不发起网络探测。
+- 所有执行均在用户本机；插件不含遥测与外部上报。
+
+---
+
+## 开发与验证
+
+```bash
+npm run build:client   # 修改 client/src/ 后重新生成 client.js
+npm test               # 单元测试（定级、路由、队列、Schema、诊断等）
+npm run verify         # 清单、Schema、locale、Typert 三方一致、语法
+npm run release:check  # 版本、市场索引、npm pack 文件与体积
+npm run smoke:dsh      # 真实 DSH 临时 profile 加载冒烟（未安装时自动跳过）
+npm run market:index   # 生成本地市场索引 market/index.json
+```
+
+> 当前仓库只做本地校验与产物生成；`npm publish`、打 tag、市场索引上线等对外发布动作需维护者人工确认。发布清单见 [docs/RELEASE.md](docs/RELEASE.md)。
+
+---
+
+## License
 
 MIT

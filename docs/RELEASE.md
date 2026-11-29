@@ -57,7 +57,7 @@ npm pack            # 需要本地安装验证时
 - [ ] 只产生一个 tarball，文件名包含当前版本。
 - [ ] 必需文件齐全：`index.js`、`client.js`、`cordis.patch.yml`、`lib/**`、`locale/**`、`icon.svg`、`LICENSE`。
 - [ ] 不包含 `test/`、`scripts/`、`market/`、`.github/`。
-- [ ] tarball 体积不超过 5 MiB（当前约 90 KiB）。
+- [ ] tarball 体积不超过 5 MiB（当前约 100 KiB）。
 
 可选：用 tarball 在临时 profile 中安装并打开插件详情页，确认 Settings 页与 RPC 正常。
 

@@ -39,6 +39,8 @@
           const [testTask, setTestTask] = useState('')
           const [testing, setTesting] = useState(false)
           const [testResult, setTestResult] = useState(null)
+          const [doctor, setDoctor] = useState(null)
+          const [doctorLoading, setDoctorLoading] = useState(false)
           const [showRuns, setShowRuns] = useState(false)
 
           async function loadState(preserveDraft = false) {
@@ -161,6 +163,18 @@
             }
           }
 
+          async function handleDiagnose() {
+            setDoctorLoading(true)
+            setError(null)
+            try {
+              setDoctor(await callRemote('diagnose', {}))
+            } catch (err) {
+              setError(describe(err))
+            } finally {
+              setDoctorLoading(false)
+            }
+          }
+
           if (loading && !state) {
             return h('div', { className: 'dar-wrap' },
               h('style', null, CSS),
@@ -186,6 +200,7 @@
           const recentRuns = Array.isArray(state?.recentRuns) ? state.recentRuns : []
           const activeJobs = Array.isArray(state?.activeJobs) ? state.activeJobs : []
           const subSel = state?.subagentModelSelection || { available: false, enabled: false, allowedModels: [] }
+          const detectedLocalProviders = Array.isArray(state?.localProvidersDetected) ? state.localProvidersDetected : []
           const configSource = state?.configSource || (state?.hasCustomOverride ? 'legacy-state' : 'default')
           const sourceLabel = configSource === 'profile-patch'
             ? t('config_src_profile')
@@ -412,7 +427,51 @@
                       setDraft({ ...draft, peakAvoidance: e.target.checked })
                     },
                   }),
-                  t('peak_avoidance'))),
+                  t('peak_avoidance')),
+                h('div', { className: 'dar-grid' },
+                  h('label', { className: 'dar-field' },
+                    h('span', { className: 'dar-label' }, t('cli_selection_label')),
+                    h('select', {
+                      className: 'dar-select',
+                      value: draft.cliSelection || 'static',
+                      onChange: (e) => {
+                        setNotice(null)
+                        setDraft({ ...draft, cliSelection: e.target.value })
+                      },
+                    }, [
+                      h('option', { key: 'static', value: 'static' }, t('cli_selection_static')),
+                      h('option', { key: 'adaptive', value: 'adaptive' }, t('cli_selection_adaptive')),
+                    ]))),
+                h('label', { className: 'dar-check' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: draft.allowLocalModels === true,
+                    onChange: (e) => {
+                      setNotice(null)
+                      setDraft({ ...draft, allowLocalModels: e.target.checked })
+                    },
+                  }),
+                  t('local_models_enable')),
+                draft.allowLocalModels === true
+                  ? h('label', { className: 'dar-field' },
+                      h('span', { className: 'dar-label' }, t('local_providers_label')),
+                      h('input', {
+                        className: 'dar-input',
+                        placeholder: t('local_providers_placeholder'),
+                        value: (draft.localProviders || []).join(', '),
+                        onChange: (e) => {
+                          setNotice(null)
+                          setDraft({
+                            ...draft,
+                            localProviders: e.target.value.split(',').map((x) => x.trim()).filter(Boolean),
+                          })
+                        },
+                      }),
+                      detectedLocalProviders.length > 0
+                        ? h('span', { className: 'dar-item-meta' },
+                            t('local_models_detected', { providers: detectedLocalProviders.join(', ') }))
+                        : null)
+                  : null),
 
               // Tier tabs & editor
               h('div', { className: 'dar-box' },
@@ -697,6 +756,33 @@
                       h('div', { className: 'dar-badges' },
                         (testResult.candidates || []).map((c, idx) => h('span', { key: idx + ':' + c.key, className: 'dar-badge ' + (idx === 0 ? 'ok' : 'off') },
                           (idx + 1) + '. ' + c.key))))
+                  : null),
+
+              // Environment diagnostics (read-only)
+              h('div', { className: 'dar-box' },
+                h('div', { className: 'dar-row' },
+                  h('span', { className: 'dar-box-title' }, t('doctor_title')),
+                  h('button', {
+                    type: 'button',
+                    className: 'dar-btn small',
+                    disabled: doctorLoading,
+                    onClick: () => void handleDiagnose(),
+                  }, doctorLoading ? t('doctor_running') : t('doctor_run'))),
+                doctor
+                  ? h('div', null,
+                      h('div', { className: 'dar-badges' },
+                        h('span', { className: 'dar-badge ' + (doctor.status === 'ok' ? 'ok' : 'warn') },
+                          t('doctor_summary', doctor.summary || { ok: 0, warn: 0, fail: 0 }))),
+                      h('div', { className: 'dar-list' },
+                        (doctor.checks || []).map((check) => h('div', { key: check.id, className: 'dar-item' },
+                          h('div', { className: 'dar-item-main' },
+                            h('div', { className: 'dar-row' },
+                              h('span', { className: 'dar-item-name' }, t('doctor_check_' + String(check.id).replace(/-/g, '_'))),
+                              h('span', { className: 'dar-badge ' + (check.status === 'ok' ? 'ok' : 'warn') }, check.status)),
+                            h('span', { className: 'dar-item-meta' }, check.message),
+                            check.hint
+                              ? h('span', { className: 'dar-item-meta' }, t('doctor_hint_label') + ': ' + check.hint)
+                              : null)))))
                   : null),
 
               // Active background CLI jobs

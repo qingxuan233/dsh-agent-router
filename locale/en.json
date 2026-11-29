@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Multi-agent difficulty router",
-    "description": "Routes tasks by difficulty (T1–T4) across native DSH subagents and local agent CLIs (Claude Code, Codex, Gemini, OpenCode) with an in-app Plugin Detail routing editor, profile-synced config, async background queue, adaptive EWMA ranking, dry-run route preview, session resume, and Git worktree diff/merge isolation.",
+    "description": "Routes tasks by difficulty (T1–T4) across native DSH subagents and local agent CLIs (Claude Code, Codex, Gemini, OpenCode) with an in-app routing editor, profile-synced config, adaptive CLI selection, optional local/self-hosted models, async background queue, EWMA ranking, dry-run route preview, session resume, and Git worktree diff/merge isolation.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -52,8 +52,8 @@
         "zh": "多智能体难度路由器"
       },
       "description": {
-        "en": "Routes tasks by difficulty (T1–T4) across native DSH subagents and local agent CLIs (Claude Code, Codex, Gemini, OpenCode) with an in-app Plugin Detail routing editor, profile-synced config, async background queue, adaptive EWMA ranking, dry-run route preview, session resume, and Git worktree diff/merge isolation.",
-        "zh": "按任务难度（T1–T4）将工作路由到 DSH 原生子智能体或本机 CLI（Claude Code、Codex、Gemini、OpenCode），支持 Profile 原生配置同步、插件详情页可视化配表、异步后台队列、EWMA 自适应排序、熔断降级、失败升阶、会话续接与 Worktree Diff/合入闭环。"
+        "en": "Routes tasks by difficulty (T1–T4) across native DSH subagents and local agent CLIs (Claude Code, Codex, Gemini, OpenCode) with an in-app routing editor, profile-synced config, adaptive CLI selection, optional local/self-hosted models, async background queue, EWMA ranking, dry-run route preview, session resume, and Git worktree diff/merge isolation.",
+        "zh": "按任务难度（T1–T4）将工作路由到 DSH 原生子智能体或本机 CLI（Claude Code、Codex、Gemini、OpenCode），支持 Profile 原生配置同步、插件详情页可视化配表、CLI 自适应选择、可选本地/自托管模型、异步后台队列、EWMA 排序、熔断降级、失败升阶、会话续接与 Worktree Diff/合入闭环。"
       },
       "icon": "icons/dsh-agent-router.svg",
       "author": "liwenzhi",

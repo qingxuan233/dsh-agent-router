@@ -80,6 +80,20 @@ window.__ModuleLoader__.load({
       test_placeholder: 'Enter a sample task (e.g. "Review auth diff for security issues")…',
       test_btn: 'Test Route',
       testing: 'Testing…',
+      doctor_title: 'Environment Diagnostics',
+      doctor_run: 'Run diagnostics',
+      doctor_running: 'Diagnosing…',
+      doctor_summary: '{ok} ok · {warn} warning(s) · {fail} error(s)',
+      doctor_hint_label: 'Fix',
+      doctor_check_dsh_catalog: 'DSH LLM catalog',
+      doctor_check_subagent_model_selection: 'Subagent model selection',
+      doctor_check_local_clis: 'Local agent CLIs',
+      doctor_check_cli_selection: 'CLI selection mode',
+      doctor_check_local_models: 'Local models',
+      doctor_check_native_jobs: 'Native jobs',
+      doctor_check_cost_meter: 'dsh-cost-meter',
+      doctor_check_ledger: 'Routing ledger',
+      doctor_check_background_queue: 'Background queue',
       recent_title: 'Recent Routed Runs ({count})',
       recent_empty: 'No routed tasks recorded yet.',
       recent_toggle_show: 'Show',
@@ -97,6 +111,13 @@ window.__ModuleLoader__.load({
       adaptive_ranking: 'Adaptive routing via historical EWMA latency & success rates',
       default_background: 'Run external CLI dispatches asynchronously in background queue by default',
       native_jobs: 'Use the DSH native job registry (ctx.jobs) for background CLI runs when available',
+      cli_selection_label: 'CLI candidate selection',
+      cli_selection_static: 'static (configured chain only)',
+      cli_selection_adaptive: 'adaptive (auto-add installed CLIs + EWMA)',
+      local_models_enable: 'Allow local/self-hosted DSH models (Ollama, LM Studio, vLLM…)',
+      local_providers_label: 'Local provider ids (comma-separated, empty = auto-detect)',
+      local_providers_placeholder: 'e.g. ollama, lmstudio',
+      local_models_detected: 'Detected local providers: {providers}',
       max_concurrent_cli: 'Max concurrent async CLI jobs',
       config_src_profile: 'Saved in Profile (cordis.patch.yml)',
       config_src_legacy: 'Legacy override (state.json)',
@@ -180,6 +201,20 @@ window.__ModuleLoader__.load({
       test_placeholder: '输入示例任务（如："审查 auth 模块是否存在并发安全漏洞"）…',
       test_btn: '测试路由',
       testing: '计算中…',
+      doctor_title: '环境诊断',
+      doctor_run: '运行诊断',
+      doctor_running: '诊断中…',
+      doctor_summary: '{ok} 项正常 · {warn} 项提示 · {fail} 项错误',
+      doctor_hint_label: '建议',
+      doctor_check_dsh_catalog: 'DSH 模型目录',
+      doctor_check_subagent_model_selection: '子智能体模型选择',
+      doctor_check_local_clis: '本机 Agent CLI',
+      doctor_check_cli_selection: 'CLI 选择模式',
+      doctor_check_local_models: '本地模型',
+      doctor_check_native_jobs: '原生后台任务',
+      doctor_check_cost_meter: 'dsh-cost-meter',
+      doctor_check_ledger: '调度账本',
+      doctor_check_background_queue: '后台队列',
       recent_title: '最近调度记录（{count}）',
       recent_empty: '暂无调度记录。',
       recent_toggle_show: '展开',
@@ -197,6 +232,13 @@ window.__ModuleLoader__.load({
       adaptive_ranking: '自适应排序：依据历史 EWMA 延迟与成功率动态微调同档优先级',
       default_background: '外部 CLI 任务默认走后台异步队列（不阻塞当前对话）',
       native_jobs: '后台 CLI 任务优先使用 DSH 原生 Job 运行时（ctx.jobs）',
+      cli_selection_label: 'CLI 候选选择模式',
+      cli_selection_static: 'static（严格按本档配置链）',
+      cli_selection_adaptive: 'adaptive（自动补充已安装 CLI + EWMA 排序）',
+      local_models_enable: '允许本地/自托管 DSH 模型（Ollama、LM Studio、vLLM 等）',
+      local_providers_label: '本地 Provider ID（逗号分隔，留空自动识别）',
+      local_providers_placeholder: '例如 ollama, lmstudio',
+      local_models_detected: '已识别本地 Provider：{providers}',
       max_concurrent_cli: '后台 CLI 最大并发数',
       config_src_profile: '配置已托管至 Profile（cordis.patch.yml）',
       config_src_legacy: '旧版 state.json 覆盖生效中',
@@ -323,6 +365,7 @@ window.__ModuleLoader__.load({
       'resetConfig',
       'clearCooldowns',
       'testPlan',
+      'diagnose',
       'cancelRun',
       'importLegacyConfig',
     ])
@@ -525,6 +568,8 @@ window.__ModuleLoader__.load({
           const [testTask, setTestTask] = useState('')
           const [testing, setTesting] = useState(false)
           const [testResult, setTestResult] = useState(null)
+          const [doctor, setDoctor] = useState(null)
+          const [doctorLoading, setDoctorLoading] = useState(false)
           const [showRuns, setShowRuns] = useState(false)
 
           async function loadState(preserveDraft = false) {
@@ -647,6 +692,18 @@ window.__ModuleLoader__.load({
             }
           }
 
+          async function handleDiagnose() {
+            setDoctorLoading(true)
+            setError(null)
+            try {
+              setDoctor(await callRemote('diagnose', {}))
+            } catch (err) {
+              setError(describe(err))
+            } finally {
+              setDoctorLoading(false)
+            }
+          }
+
           if (loading && !state) {
             return h('div', { className: 'dar-wrap' },
               h('style', null, CSS),
@@ -672,6 +729,7 @@ window.__ModuleLoader__.load({
           const recentRuns = Array.isArray(state?.recentRuns) ? state.recentRuns : []
           const activeJobs = Array.isArray(state?.activeJobs) ? state.activeJobs : []
           const subSel = state?.subagentModelSelection || { available: false, enabled: false, allowedModels: [] }
+          const detectedLocalProviders = Array.isArray(state?.localProvidersDetected) ? state.localProvidersDetected : []
           const configSource = state?.configSource || (state?.hasCustomOverride ? 'legacy-state' : 'default')
           const sourceLabel = configSource === 'profile-patch'
             ? t('config_src_profile')
@@ -898,7 +956,51 @@ window.__ModuleLoader__.load({
                       setDraft({ ...draft, peakAvoidance: e.target.checked })
                     },
                   }),
-                  t('peak_avoidance'))),
+                  t('peak_avoidance')),
+                h('div', { className: 'dar-grid' },
+                  h('label', { className: 'dar-field' },
+                    h('span', { className: 'dar-label' }, t('cli_selection_label')),
+                    h('select', {
+                      className: 'dar-select',
+                      value: draft.cliSelection || 'static',
+                      onChange: (e) => {
+                        setNotice(null)
+                        setDraft({ ...draft, cliSelection: e.target.value })
+                      },
+                    }, [
+                      h('option', { key: 'static', value: 'static' }, t('cli_selection_static')),
+                      h('option', { key: 'adaptive', value: 'adaptive' }, t('cli_selection_adaptive')),
+                    ]))),
+                h('label', { className: 'dar-check' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: draft.allowLocalModels === true,
+                    onChange: (e) => {
+                      setNotice(null)
+                      setDraft({ ...draft, allowLocalModels: e.target.checked })
+                    },
+                  }),
+                  t('local_models_enable')),
+                draft.allowLocalModels === true
+                  ? h('label', { className: 'dar-field' },
+                      h('span', { className: 'dar-label' }, t('local_providers_label')),
+                      h('input', {
+                        className: 'dar-input',
+                        placeholder: t('local_providers_placeholder'),
+                        value: (draft.localProviders || []).join(', '),
+                        onChange: (e) => {
+                          setNotice(null)
+                          setDraft({
+                            ...draft,
+                            localProviders: e.target.value.split(',').map((x) => x.trim()).filter(Boolean),
+                          })
+                        },
+                      }),
+                      detectedLocalProviders.length > 0
+                        ? h('span', { className: 'dar-item-meta' },
+                            t('local_models_detected', { providers: detectedLocalProviders.join(', ') }))
+                        : null)
+                  : null),
 
               // Tier tabs & editor
               h('div', { className: 'dar-box' },
@@ -1183,6 +1285,33 @@ window.__ModuleLoader__.load({
                       h('div', { className: 'dar-badges' },
                         (testResult.candidates || []).map((c, idx) => h('span', { key: idx + ':' + c.key, className: 'dar-badge ' + (idx === 0 ? 'ok' : 'off') },
                           (idx + 1) + '. ' + c.key))))
+                  : null),
+
+              // Environment diagnostics (read-only)
+              h('div', { className: 'dar-box' },
+                h('div', { className: 'dar-row' },
+                  h('span', { className: 'dar-box-title' }, t('doctor_title')),
+                  h('button', {
+                    type: 'button',
+                    className: 'dar-btn small',
+                    disabled: doctorLoading,
+                    onClick: () => void handleDiagnose(),
+                  }, doctorLoading ? t('doctor_running') : t('doctor_run'))),
+                doctor
+                  ? h('div', null,
+                      h('div', { className: 'dar-badges' },
+                        h('span', { className: 'dar-badge ' + (doctor.status === 'ok' ? 'ok' : 'warn') },
+                          t('doctor_summary', doctor.summary || { ok: 0, warn: 0, fail: 0 }))),
+                      h('div', { className: 'dar-list' },
+                        (doctor.checks || []).map((check) => h('div', { key: check.id, className: 'dar-item' },
+                          h('div', { className: 'dar-item-main' },
+                            h('div', { className: 'dar-row' },
+                              h('span', { className: 'dar-item-name' }, t('doctor_check_' + String(check.id).replace(/-/g, '_'))),
+                              h('span', { className: 'dar-badge ' + (check.status === 'ok' ? 'ok' : 'warn') }, check.status)),
+                            h('span', { className: 'dar-item-meta' }, check.message),
+                            check.hint
+                              ? h('span', { className: 'dar-item-meta' }, t('doctor_hint_label') + ': ' + check.hint)
+                              : null)))))
                   : null),
 
               // Active background CLI jobs

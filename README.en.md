@@ -1,61 +1,229 @@
+<div align="center">
+
 # dsh-agent-router
+
+**Route each task to the right model: one router for DSH native subagents and local agent CLIs**
+
+[![Node](https://img.shields.io/badge/node-%3E%3D24.9.0-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
+[![DSH](https://img.shields.io/badge/DSH-0.2.2--rc.x-4f46e5)](https://github.com/deepseek-ai/deepseek-harness)
+[![dependencies](https://img.shields.io/badge/runtime%20dependencies-0-0ea5e9)](#development--verification)
+[![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 [中文](README.md) | English
 
-A zero-dependency [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) bundle plugin for **multi-agent collaboration** and **difficulty-based model routing (T1–T4)** across both DSH native subagents and local agent CLIs (`claude`, `codex`, `gemini`, `opencode`), featuring a built-in **DSH Plugin Detail configuration UI**.
+</div>
+
+`dsh-agent-router` is a zero-runtime-dependency [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin. It classifies task difficulty (T1–T4), then routes the work either to **DSH native subagents** or to local **Claude Code / Codex / Gemini / OpenCode** CLIs, with health cooldowns, failure escalation, session resume, Git worktree isolation, and a visual editor inside the DSH Plugin Detail page.
+
+> In one line: **don't burn a frontier model on a light task, and don't hand a hard task to the cheapest model; queue DSH models and local CLIs through one policy.**
+
+---
+
+## Why
+
+- **Cost and latency**: search, summaries, and doc edits do not need a flagship model; cross-module refactors and audits should not go to the cheapest one.
+- **Capability boundaries**: DSH native subagents and external CLIs differ; manual switching loses context and sessions.
+- **Control**: failed routes must fail over or escalate, repeated failures must cool down, and long jobs must run in the background, be cancelable, and resume later.
+- **Visibility**: edit each tier's model chain in the Plugin Detail page instead of hand-writing YAML.
+
+---
 
 ## Features
 
-- **Difficulty Tier Routing (T1–T4)**:
-  - **T1 (Light / Reconnaissance)**: search, file scan, summarization -> fast low-cost models (`deepseek-v4.1-flash-eco`, `glm-5.3-flash`, `mimo-v2.6-flash`, `gemini flash`).
-  - **T2 (Standard / Execution)**: scoped implementation, unit tests, bug fixes -> coding models / `codex` / `opencode`.
-  - **T3 (Hard / Architecture & Deep Debug)**: cross-module refactors, complex debugging -> frontier models (`gemini-4-hydrogen-high`, `deepseek-v4-pro`) / `claude opus`.
-  - **T4 (Review / Cross-Model Audit)**: code review and security audit -> heterogeneous cross-family reviewer in read-only/plan mode.
-- **Visual Configuration in DSH Plugin Detail Page**:
-  - Open **Plugins → Installed → dsh-agent-router** to reorder, add, or remove DSH model routes and local CLI routes per tier, pick directly from live `ctx.llm` and discovered local CLI models, clear cooldowns, and hot-save without restarting DSH.
-- **Per-CLI Model & Effort Forwarding + Windows Shim Resolution**:
-  - Forwards explicit model/provider/effort flags to `claude`, `codex` (`-m`, `-c model_provider`, `-c model_reasoning_effort`), `gemini` (`-m`, `--skip-trust`), and `opencode` (`-m provider/model`, `--variant`).
-  - Resolves npm `.cmd` wrappers on Windows directly to `.exe` or `node <script>` spawns.
-- **Health Cooldowns, Auto-Escalation & Concurrency Protection**:
-  - Exponential-backoff cooldowns, automatic failover along the candidate chain, optional `T1 → T2 → T3` escalation, session resume via `router_continue`, and automatic Git worktree isolation when concurrent writes hit the same Git workspace.
-- **Ecosystem Linkage (`dsh-cost-meter` & `dsh-context`)**:
-  - Reads `dsh-cost-meter` local budget & 2x peak pricing state (without blocking on slow network queries) to apply budget-guard downgrades and optional peak-hour avoidance, and surfaces spend/budget/peak badges in the Plugin Detail UI.
-  - Monitors parent context pressure (≥ 65% occupancy) to recommend offloading heavy subtasks into isolated subagents/CLIs, while native DSH dispatches appear live in `dsh-context`'s Fleet view.
-- **Native Profile Config, Async CLI Queue & Worktree Merge Loop (v1.3.0+)**:
-  - Exports a zero-dependency Standard Schema `Config` (`status: "schema"`) persisted via `configEditor` into the active profile's `cordis.patch.yml` (with legacy `state.json` migration).
-  - Supports `background: true` bounded async CLI queues with parent wakeup, a custom `router_dispatch` tool card, `inspect_worktree_diff` / `merge_worktree` workflows, and EWMA adaptive ranking.
+| Feature | Description |
+|---|---|
+| **T1–T4 difficulty routing** | Light / Standard / Hard / Review tiers, auto-classified from task text with explicit overrides. |
+| **One chain for both executors** | DSH native models and `claude` / `codex` / `gemini` / `opencode` CLIs share one ordered candidate chain. |
+| **Adaptive CLI selection** | `cliSelection: adaptive` adds installed CLIs and re-ranks them by EWMA latency/success; `static` keeps the configured chain exactly. |
+| **Optional local models** | Only with `allowLocalModels: true` are already-registered local/self-hosted DSH providers (Ollama, LM Studio, vLLM, …) considered. Disabled by default. |
+| **Cooldowns + escalation** | Exponential-backoff cooldowns and automatic T1→T2→T3 escalation when a whole tier fails. |
+| **Async background queue** | `background: true` uses a bounded queue (prefers DSH `ctx.jobs`), wakes the parent on completion, and supports cancel/progress. |
+| **Session resume** | Persists `runId`, DSH child session ids, and CLI `session_id` / `thread_id` for follow-ups. |
+| **Worktree isolation** | Auto-creates a temporary worktree for concurrent writes in a Git repo, with `inspect_worktree_diff` / `merge_worktree` / `cleanup_worktree`. |
+| **Ecosystem links** | Optionally reads `dsh-cost-meter` budget/peak state and `dsh-context` pressure to prefer cheap or local routes. |
+| **Visual config + diagnostics** | Manage global policy and all four tier chains in-app, then run a one-click environment doctor. |
+
+---
 
 ## Tools
 
 | Tool | Purpose |
 |---|---|
-| `router_plan` | Classify task difficulty (T1–T4), preview candidate chain, EWMA adjustments, and allowlist/cooldown diagnostics without executing. |
-| `router_dispatch` | Route & run a task on DSH or a local CLI with failover, optional escalation, `background: true` async queue, and optional worktree isolation. |
-| `router_continue` | Continue an existing DSH subagent or CLI session by `run_id`. |
-| `router_status` | Inspect CLIs, config, active background jobs (`active_jobs`/`cancel_run`), Worktree patch/merge (`inspect_worktree_diff`/`merge_worktree`/`cleanup_worktree`/`prune_worktrees`), or clear cooldowns. |
+| `router_plan` | Classify and preview the ranked chain (confidence, blocked routes, cooldowns, EWMA/budget hints) without executing. |
+| `router_dispatch` | Route and run a task with failover, escalation, background queue, session persistence, and worktree isolation. |
+| `router_continue` | Continue a DSH child or CLI session by `run_id` or subagent name. |
+| `router_status` | Inspect overview, runs, config, background jobs, worktree actions; `action: "doctor"` runs environment diagnostics. |
 
-See [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) for architecture notes and the roadmap for future milestones.
+---
 
-## Install
+## Quick Start
 
 ```bash
+# Install from GitHub
 dsh plugin --profile desktop add git+https://github.com/qingxuan233/dsh-agent-router.git
+
+# Or link a local checkout for development
+dsh plugin --profile desktop add link:/path/to/dsh-agent-router
 ```
 
-Restart DSH once after installing or changing package paths so DSH loads the client bundle and Typert RPC manifest.
+1. **Fully restart DSH** after installing or switching package paths (client bundle and Typert RPC manifest are cached).
+2. Open **Plugins → Installed → dsh-agent-router** and adjust the four tier chains.
+3. Click **Save Configuration**; changes apply immediately without restart.
+4. If unsure, click **Run diagnostics**, or call `router_status` with `doctor`.
 
-> **Manifest note**: the `dshhub` block in `package.json` is private registry metadata for this repository; DSH itself does not consume it. The official DSH plugin market uses a standalone `index.json` (`format: 1`). The `dshhub` checks in `npm run verify` only enforce this repository's internal consistency.
->
-> **Runtime requirement**: like DSH itself, this plugin requires Node.js `>=24.9.0`.
+> Runtime: Node.js `>= 24.9.0`, DSH `>= 0.2.2-rc.1 < 0.3.0-0`.
 
-## Test
+---
+
+## Configuration
+
+### Global fields
+
+| Field | Default | Description |
+|---|---|---|
+| `preferBackend` | `auto` | Global backend bias: `auto` / `dsh` / `cli` / a specific CLI name. |
+| `autoEscalate` | `true` | Escalate to the next tier when every candidate in a tier fails. |
+| `budgetGuard` | `true` | Use `dsh-cost-meter` budget data to prefer economical/local routes near the limit. |
+| `peakAvoidance` | `false` | Prefer non-DeepSeek / local CLIs during DeepSeek 2x peak pricing. |
+| `adaptiveRanking` | `true` | Adjust ordering with historical EWMA latency and success rate. |
+| `cliSelection` | `static` | `static` follows the configured CLI chain; `adaptive` also adds installed CLIs and re-ranks by history. |
+| `allowLocalModels` | `false` | Include local/self-hosted DSH providers as candidates. |
+| `localProviders` | `[]` | Explicit provider ids treated as local; empty means auto-detect by id/name/baseURL. |
+| `defaultBackground` | `false` | Run external CLI dispatches in the background by default. |
+| `useNativeJobs` | `true` | Prefer DSH `ctx.jobs`; fall back to the built-in queue when unavailable. |
+| `maxConcurrentCli` | `3` | Max concurrent background CLI jobs. |
+| `cooldownMs` | `180000` | Base cooldown after a failed route (exponential backoff). |
+| `defaultTimeoutMs` | `300000` | Default CLI timeout. |
+| `maxRuns` | `200` | Recent runs retained in the ledger. |
+| `ledgerFile` | `~/.dsh/agent-router/state.json` | Optional custom ledger path. |
+| `tiers.T1–T4` | built-in | Per-tier `preferBackend` / `escalateTo` / `dsh[]` / `cli[]`. |
+
+### Profile example
+
+```yaml
+- id: agent-router
+  config:
+    preferBackend: auto
+    autoEscalate: true
+    cliSelection: adaptive
+    allowLocalModels: false
+    tiers:
+      T1:
+        preferBackend: dsh
+        dsh:
+          - { provider: deepseek-account, model: deepseek-chat }
+      T3:
+        preferBackend: auto
+        cli:
+          - { backend: claude, model: opus, effort: high }
+```
+
+### Enabling local models (optional)
+
+```yaml
+- id: agent-router
+  config:
+    allowLocalModels: true
+    localProviders: []        # auto-detect ollama / lmstudio / vllm, or list ids explicitly
+    tiers:
+      T1:
+        preferBackend: dsh
+        dsh:
+          - { provider: ollama, model: qwen2.5-coder }
+```
+
+The provider must already be **registered in DSH `ctx.llm`** and able to list models. The plugin never starts model servers, proxies requests, or stores credentials.
+
+---
+
+## Routing model (T1–T4)
+
+| Tier | Typical work | Default strategy |
+|---|---|---|
+| **T1 Light** | search, file scan, log summary, format conversion, simple Q&A | Low-cost Flash/eco models first, then fast CLIs. |
+| **T2 Standard** | scoped implementation, normal bugs, unit tests, scripts | Coding-specialized models or `codex` / `opencode`. |
+| **T3 Hard** | cross-module refactors, complex algorithms, deep debugging | Frontier reasoning models or `claude opus`, balanced DSH/CLI. |
+| **T4 Review** | code review, security audit, cross-validation | Heterogeneous-family read-only/plan CLIs to avoid self-review. |
+
+Classification uses review/code/research intent, hard-engineering keywords, task length, checklist size, and referenced file count; the result includes `confidence` and explainable `reasons`.
+
+---
+
+## Adaptive CLI selection
+
+- **static (default)**: uses exactly each tier's `cli[]` order and only filters out missing CLIs.
+- **adaptive**: on top of the configured chain it:
+  1. appends installed CLIs that were not configured (tier-heuristic order);
+  2. re-ranks using EWMA latency and recent success from previous runs;
+  3. never changes an explicit `model` / `effort`.
+- Every CLI must be installed and logged in by the user; the plugin only probes `PATH` and local config files, and never reads tokens.
+
+---
+
+## Diagnostics and troubleshooting
+
+Click **Run diagnostics** in the Plugin Detail page, or ask the agent to call:
+
+```json
+{ "action": "doctor" }
+```
+
+`router_status` checks the DSH `ctx.llm` catalog, `subagent-model-selection`, local CLIs, CLI selection mode, local models, `ctx.jobs`, `dsh-cost-meter`, the ledger, and the background queue, with actionable hints.
+
+| Symptom | Checklist |
+|---|---|
+| Blank settings page / `service unavailable` | Fully restart DSH after upgrading; confirm the plugin is enabled; run diagnostics to verify RPC mounting. |
+| Native subagents don't switch models | Enable `subagent-model-selection-settings` and add target models to `allowedModels`. |
+| CLI shows as missing | Ensure the command is on `PATH` and logged in; on Windows the plugin resolves `.cmd` shims. |
+| Local models never appear | Confirm the provider is registered in DSH `ctx.llm` and lists models; optionally set `localProviders`. |
+| No worktree created | The directory is not a Git repo or writes are read-only; non-Git dirs fall back to normal execution. |
+| Routes stay cooled down | Use `router_status` `clear_cooldowns`, and inspect recent failure reasons. |
+
+---
+
+## Scope and non-goals
+
+**Fits**
+
+- Routing between DSH native models and local agent CLIs by difficulty.
+- Workflows that need failover, escalation, cooldowns, session resume, background jobs, and worktree isolation.
+- Users who already have CLIs installed/logged in, or local/remote models registered in DSH.
+
+**Not responsible for**
+
+- **No model proxy**: no HTTP gateway, no API forwarding, no API-key management.
+- **No model hosting/downloads**: local models must be registered and running in DSH first.
+- **No DSH lifecycle replacement**: it only calls `startActivation` / `sendMessage`, obeying DSH depth, permission, and allowlist limits.
+- **No CLI guarantee**: installation, login, quota, and version compatibility are the user's responsibility.
+- **No business-code editing**: apart from what dispatched subagents/CLIs do, the plugin does not edit code.
+- **Worktree only for Git repos**: bare repos or insufficient permissions fall back.
+- **Not a generic job queue**: the background queue only serves this plugin's dispatches.
+
+---
+
+## Security and privacy
+
+- The ledger lives at `~/.dsh/agent-router/state.json` (overridable via `ledgerFile`) and stores run status, cooldowns, and aggregate metrics.
+- CLI discovery reads only model names and defaults from common config files, never credentials.
+- Local-model detection is string matching on provider id/name/baseURL; it performs no network probing.
+- Everything runs locally; the plugin has no telemetry or external reporting.
+
+---
+
+## Development & verification
 
 ```bash
-node --test --test-isolation=none test/router.test.mjs
-
-# Real DSH load smoke test (skipped automatically when dsh is not installed)
-npm run smoke:dsh
+npm run build:client   # regenerate client.js after editing client/src/
+npm test               # unit tests (classification, routing, queue, schema, doctor, …)
+npm run verify         # manifest, schema, locale, Typert parity, syntax
+npm run release:check  # version, market index, npm pack contents and size
+npm run smoke:dsh      # real DSH temporary-profile load smoke (auto-skips if dsh is absent)
+npm run market:index   # regenerate the local market index
 ```
+
+> This repository only performs local verification and artifact generation. `npm publish`, tagging, and market index deployment require explicit maintainer approval. See [docs/RELEASE.md](docs/RELEASE.md).
+
+---
 
 ## License
 

@@ -10,6 +10,9 @@ import { buildBaseConfig, sanitizeConfigInput } from '../lib/config-normalize.js
 import { isPeakWindowNow, readContextPressure, readCostMeterSnapshot } from '../lib/integrations.js'
 import { TYPERT } from '../lib/typert.host.js'
 import { classifyTask, mergeTierPolicies, nextEscalationTier, recommendCatalogRoutes } from '../lib/classifier.js'
+import { selectCliCandidates } from '../lib/router/cli-select.js'
+import { buildDoctorReport } from '../lib/router/doctor.js'
+import { isLocalProviderId, listLocalProviderIds, resolveLocalModelRoutes } from '../lib/router/local-models.js'
 import {
   cleanupIsolatedWorktree,
   createIsolatedWorktree,
@@ -316,7 +319,7 @@ test('Typert RPC live config updates take effect immediately without restart and
 
     apply(fakeCtx, { ledgerFile: join(dir, 'state.json'), preferBackend: 'dsh' })
 
-    assert.equal(TYPERT.invocations.length, 7)
+    assert.equal(TYPERT.invocations.length, 8)
     assert.equal(typertRegistered.length, 1)
     const rpc = provided.get('dsh-agent-router')
     assert.ok(rpc && rpc.typertRemote.namespace === 'dsh-agent-router')
@@ -618,6 +621,15 @@ test('toLosslessJson strips undefined/NaN/-0 and router_plan returns strictly lo
       subagents: {},
     }
     apply(fakeCtx, { ledgerFile: join(dir, 'state.json') })
+
+    // DSH rejects output schemas whose required keys are not declared in properties.
+    for (const [name, def] of registered) {
+      const schema = def.output?.schema
+      if (!schema?.required) continue
+      const declared = Object.keys(schema.properties || {})
+      const missing = schema.required.filter(key => !declared.includes(key))
+      assert.deepEqual(missing, [], `${name} output.schema required keys must be declared in properties`)
+    }
 
     const plan = await registered.get('router_plan').execute(
       { task: 'Search and summarize all config files' },
@@ -1079,3 +1091,126 @@ test('classifier distinguishes local vs architectural refactors and EWMA re-rank
   assert.equal(candidates[0].key, 'dsh:a/fast')
   assert.ok(adjustments.length >= 1)
 })
+
+test('config normalizer and Standard Schema handle local-model and CLI selection fields safely', () => {
+  const base = buildBaseConfig({})
+  assert.equal(base.cliSelection, 'static')
+  assert.equal(base.allowLocalModels, false)
+  assert.deepEqual(base.localProviders, [])
+
+  const custom = buildBaseConfig({
+    cliSelection: 'adaptive',
+    allowLocalModels: true,
+    localProviders: [' ollama ', 'ollama', 'lmstudio'],
+  })
+  assert.equal(custom.cliSelection, 'adaptive')
+  assert.equal(custom.allowLocalModels, true)
+  assert.deepEqual(custom.localProviders, ['ollama', 'lmstudio'])
+  assert.deepEqual(sanitizeConfigInput({}, custom).localProviders, ['ollama', 'lmstudio'])
+
+  const validated = RouterConfig['~standard'].validate({
+    cliSelection: 'adaptive',
+    allowLocalModels: true,
+    localProviders: ['ollama'],
+  })
+  assert.ok(!validated.issues)
+  assert.equal(validated.value.cliSelection.get(), 'adaptive')
+  assert.equal(validated.value.allowLocalModels.get(), true)
+  assert.deepEqual(validated.value.localProviders.get(), ['ollama'])
+
+  assert.ok(RouterConfig['~standard'].validate({ cliSelection: 'nope' }).issues?.length > 0)
+  assert.ok(RouterConfig['~standard'].validate({ localProviders: 'ollama' }).issues?.length > 0)
+  assert.ok(RouterConfig['~standard'].validate({ localProviders: [''] }).issues?.length > 0)
+})
+
+test('local model helpers keep auto-detection opt-in and enumerate only local providers', () => {
+  assert.equal(isLocalProviderId('ollama'), true)
+  assert.equal(isLocalProviderId('lmstudio-local'), true)
+  assert.equal(isLocalProviderId('openai'), false)
+  assert.equal(isLocalProviderId('my-gateway', { baseURL: 'http://127.0.0.1:11434/v1' }), true)
+
+  const catalog = {
+    available: true,
+    providers: new Map([
+      ['ollama', { info: { id: 'ollama' }, models: new Set(['llama3.2', 'qwen2.5-coder']) }],
+      ['openai', { info: { id: 'openai' }, models: new Set(['gpt-4o-mini']) }],
+      ['lmstudio', { info: { id: 'lmstudio' }, models: null }],
+    ]),
+  }
+  assert.deepEqual(listLocalProviderIds(catalog), ['ollama', 'lmstudio'])
+  assert.deepEqual(listLocalProviderIds(catalog, ['openai']), ['openai'])
+
+  const routes = resolveLocalModelRoutes(catalog, { tier: 'T1' })
+  assert.ok(routes.length > 0)
+  assert.ok(routes.every(route => route.provider === 'ollama'))
+  assert.ok(routes.every(route => route.note.includes('Local model')))
+
+  const explicit = resolveLocalModelRoutes(catalog, { configured: ['openai'], tier: 'T2' })
+  assert.deepEqual(explicit.map(route => route.provider), ['openai'])
+})
+
+test('adaptive CLI selection supplements installed CLIs and re-ranks by history', () => {
+  const localClis = {
+    claude: { installed: true, path: '/bin/claude' },
+    codex: { installed: true, path: '/bin/codex' },
+    gemini: { installed: false, path: null },
+    opencode: { installed: true, path: '/bin/opencode' },
+  }
+  const entries = [{ backend: 'claude', model: 'sonnet' }]
+
+  const staticPick = selectCliCandidates({ entries, localClis, tier: 'T2', cliSelection: 'static' })
+  assert.equal(staticPick.candidates.length, 1)
+  assert.equal(staticPick.candidates[0].backend, 'claude')
+  assert.equal(staticPick.notes.length, 0)
+
+  const adaptive = selectCliCandidates({ entries, localClis, tier: 'T2', cliSelection: 'adaptive' })
+  assert.deepEqual(adaptive.candidates.map(c => c.backend).sort(), ['claude', 'codex', 'opencode'])
+  assert.ok(adaptive.notes.some(note => note.includes('auto-added')))
+
+  const ranked = selectCliCandidates({
+    entries,
+    localClis,
+    tier: 'T2',
+    cliSelection: 'adaptive',
+    routeMetrics: {
+      'cli:claude:sonnet': { recentOutcomes: [false, false, false, false], ewmaLatencyMs: 90_000 },
+    },
+  })
+  assert.notEqual(ranked.candidates[0].backend, 'claude')
+})
+
+test('buildDoctorReport surfaces catalog, subagent, CLI, local-model, and queue diagnostics', async () => {
+  const ctx = {
+    get: (name) => name === 'llm'
+      ? {
+          listProviders: () => [{ id: 'ollama' }],
+          listModels: async () => [{ id: 'llama3.2' }],
+        }
+      : undefined,
+  }
+  const store = { filePath: '/tmp/router-doctor-state.json', stats: () => ({ total: 2 }), activeCooldowns: () => [] }
+  const queue = { listActive: () => [] }
+
+  const enabled = await buildDoctorReport({
+    ctx,
+    cfg: buildBaseConfig({ allowLocalModels: true, cliSelection: 'adaptive' }),
+    store,
+    queue,
+  })
+  const ids = enabled.checks.map(check => check.id)
+  assert.ok(ids.includes('dsh-catalog'))
+  assert.ok(ids.includes('subagent-model-selection'))
+  assert.ok(ids.includes('local-clis'))
+  assert.ok(ids.includes('local-models'))
+  assert.ok(ids.includes('ledger'))
+  assert.equal(enabled.checks.find(check => check.id === 'local-models').status, 'ok')
+  assert.equal(enabled.checks.find(check => check.id === 'cli-selection').status, 'ok')
+  assert.ok(enabled.summary.ok >= 1)
+  assert.equal(typeof enabled.ok, 'boolean')
+
+  const disabled = await buildDoctorReport({ ctx, cfg: buildBaseConfig({}), store, queue })
+  const localCheck = disabled.checks.find(check => check.id === 'local-models')
+  assert.equal(localCheck.status, 'ok')
+  assert.ok(localCheck.message.includes('disabled'))
+})
+
