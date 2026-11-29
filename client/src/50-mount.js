@@ -16,6 +16,21 @@
               key: 'router_dispatch',
               locale: PACKAGE,
             }, RouterDispatchToolView)),
+            ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+              name: 'tool.call.toolview',
+              key: 'router_plan',
+              locale: PACKAGE,
+            }, RouterPlanToolView)),
+            ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+              name: 'tool.call.toolview',
+              key: 'router_continue',
+              locale: PACKAGE,
+            }, RouterContinueToolView)),
+            ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+              name: 'tool.call.toolview',
+              key: 'router_status',
+              locale: PACKAGE,
+            }, RouterStatusToolView)),
           ]
           return () => {
             disposed = true

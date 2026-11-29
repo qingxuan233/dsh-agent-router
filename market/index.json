@@ -2,11 +2,13 @@
   "format": 1,
   "title": {
     "en": "Multi-Agent Difficulty Router",
-    "zh": "多智能体难度路由器"
+    "zh": "多智能体难度路由器",
+    "ja": "マルチエージェント難易度ルーター"
   },
   "description": {
     "en": "Difficulty-based multi-agent routing for DeepSeek Harness, listed in the official plugin index format.",
-    "zh": "在 DeepSeek Harness 中按任务难度进行多智能体路由，使用官方插件索引格式发布。"
+    "zh": "在 DeepSeek Harness 中按任务难度进行多智能体路由，使用官方插件索引格式发布。",
+    "ja": "DeepSeek Harness でタスク難易度に応じたマルチエージェントルーティングを提供します。"
   },
   "metadata": {
     "categories": {
@@ -49,10 +51,12 @@
       "name": "dsh-agent-router",
       "title": {
         "en": "Multi-agent difficulty router",
+        "ja": "マルチエージェント難易度ルーター",
         "zh": "多智能体难度路由器"
       },
       "description": {
         "en": "Routes tasks by difficulty (T1–T4) across native DSH subagents and local agent CLIs (Claude Code, Codex, Gemini, OpenCode) with an in-app routing editor, profile-synced config, adaptive CLI selection, optional local/self-hosted models, async background queue, EWMA ranking, dry-run route preview, session resume, and Git worktree diff/merge isolation.",
+        "ja": "タスク難易度（T1–T4）に応じて DSH ネイティブサブエージェントとローカル CLI（Claude Code、Codex、Gemini、OpenCode、Antigravity）へルーティングします。能力フィルタリング、適応型 CLI 選択、ローカルモデル、サーキットブレーカー、失敗分類、実行中ステータス、フィードバック/評価、セッション管理、Worktree 分離を備えます。",
         "zh": "按任务难度（T1–T4）将工作路由到 DSH 原生子智能体或本机 CLI（Claude Code、Codex、Gemini、OpenCode），支持 Profile 原生配置同步、插件详情页可视化配表、CLI 自适应选择、可选本地/自托管模型、异步后台队列、EWMA 排序、熔断降级、失败升阶、会话续接与 Worktree Diff/合入闭环。"
       },
       "icon": "icons/dsh-agent-router.svg",
@@ -70,6 +74,16 @@
         ]
       },
       "versions": [
+        {
+          "version": "1.6.0",
+          "publishTimestamp": 1795949110,
+          "source": {
+            "type": "npm"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.1 <0.3.0-0"
+          }
+        },
         {
           "version": "1.5.0",
           "publishTimestamp": 1795948891,

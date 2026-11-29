@@ -2,7 +2,7 @@
 /**
  * Generate the standalone DSH plugin-market index (`format: 1`) under `market/`.
  *
- * - Localized title/description come from `locale/{en,zh}.json` meta fields.
+ * - Localized title/description come from every `locale/*.json` meta field.
  * - The current `package.json` version is upserted into `versions`; existing
  *   versions and their `publishTimestamp` are preserved so regeneration is
  *   idempotent and history is not rewritten.
@@ -13,7 +13,7 @@
  * @module scripts/generate-market-index
  */
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -71,12 +71,20 @@ function readExistingPlugin() {
 }
 
 function localizedMeta() {
-  const en = readJson('locale/en.json').meta
-  const zh = readJson('locale/zh.json').meta
-  return {
-    title: { en: en.title, zh: zh.title },
-    description: { en: en.description, zh: zh.description },
+  const title = {}
+  const description = {}
+  const localeDir = join(root, 'locale')
+  for (const file of readdirSync(localeDir).filter(name => name.endsWith('.json')).sort()) {
+    const loc = file.replace(/\.json$/, '')
+    try {
+      const meta = readJson(`locale/${file}`).meta
+      if (typeof meta?.title === 'string') title[loc] = meta.title
+      if (typeof meta?.description === 'string') description[loc] = meta.description
+    } catch {
+      // Skip malformed locale files; verify-manifest is the gate for those.
+    }
   }
+  return { title, description }
 }
 
 /**
@@ -113,10 +121,11 @@ export function buildMarketIndex() {
 
   return {
     format: 1,
-    title: { en: 'Multi-Agent Difficulty Router', zh: '多智能体难度路由器' },
+    title: { en: 'Multi-Agent Difficulty Router', zh: '多智能体难度路由器', ja: 'マルチエージェント難易度ルーター' },
     description: {
       en: 'Difficulty-based multi-agent routing for DeepSeek Harness, listed in the official plugin index format.',
       zh: '在 DeepSeek Harness 中按任务难度进行多智能体路由，使用官方插件索引格式发布。',
+      ja: 'DeepSeek Harness でタスク難易度に応じたマルチエージェントルーティングを提供します。',
     },
     metadata: {
       categories: {

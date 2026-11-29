@@ -12,6 +12,7 @@ window.__ModuleLoader__.load({
     const ROW_ID = 'agent-router'
     const SLOT_KEY = PACKAGE + '#' + ROW_ID
     const TIERS = ['T1', 'T2', 'T3', 'T4']
+    const PRESET_NAMES = ['safe', 'cost', 'quality']
     const CLI_BACKENDS = ['claude', 'codex', 'gemini', 'opencode', 'antigravity']
     const PREFER_OPTIONS = ['auto', 'dsh', 'cli', 'claude', 'codex', 'gemini', 'opencode', 'antigravity']
 
@@ -126,6 +127,18 @@ window.__ModuleLoader__.load({
       config_src_legacy: 'Legacy override (state.json)',
       config_src_default: 'Using built-in defaults',
       import_legacy_btn: 'Migrate Legacy Config to Profile',
+      config_version_badge: 'schema v{version}',
+      preset_label: 'Presets',
+      preset_safe: 'Safe',
+      preset_cost: 'Cost-saving',
+      preset_quality: 'Quality-first',
+      preset_applied: 'Applied {name} preset; tier routes were left unchanged.',
+      export_config: 'Export Config',
+      import_config: 'Import Config',
+      import_placeholder: 'Paste an exported config JSON here…',
+      export_ready: 'Config JSON is shown below; copy it to share.',
+      import_empty: 'Paste a config JSON first.',
+      import_applied: 'Config imported and applied immediately.',
       import_legacy_ok: 'Migrated legacy state.json config into Profile cordis.patch.yml.',
       active_jobs_title: 'Active Background CLI Jobs ({count})',
       cancel_job: 'Cancel',
@@ -253,6 +266,18 @@ window.__ModuleLoader__.load({
       config_src_legacy: '旧版 state.json 覆盖生效中',
       config_src_default: '使用默认配置',
       import_legacy_btn: '迁移旧配置到 Profile',
+      config_version_badge: '配置版本 v{version}',
+      preset_label: '预设',
+      preset_safe: '稳妥优先',
+      preset_cost: '成本优先',
+      preset_quality: '质量优先',
+      preset_applied: '已应用「{name}」预设；各档位路由保持不变。',
+      export_config: '导出配置',
+      import_config: '导入配置',
+      import_placeholder: '在此粘贴导出的配置 JSON…',
+      export_ready: '配置 JSON 已生成，可复制分享。',
+      import_empty: '请先粘贴配置 JSON。',
+      import_applied: '配置已导入并立即生效。',
       import_legacy_ok: '已将旧版 state.json 配置迁移写入 Profile cordis.patch.yml。',
       active_jobs_title: '运行中后台 CLI 队列（{count}）',
       cancel_job: '取消任务',

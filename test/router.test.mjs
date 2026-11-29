@@ -14,9 +14,13 @@ import { classifyError, shouldEscalateAfter } from '../lib/error-classify.js'
 import { classifyTask, mergeTierPolicies, nextEscalationTier, recommendCatalogRoutes } from '../lib/classifier.js'
 import { selectCliCandidates } from '../lib/router/cli-select.js'
 import { buildDoctorReport } from '../lib/router/doctor.js'
+import { buildLegacyDoctorReport } from '../lib/diagnose-fallback.js'
 import { applyEcosystemPolicies } from '../lib/router/policy.js'
 import { isLocalProviderId, listLocalProviderIds, resolveLocalModelRoutes } from '../lib/router/local-models.js'
-import { buildLegacyDoctorReport } from '../lib/diagnose-fallback.js'
+import { buildPresetConfig, buildExportPayload, parseImportPayload, PRESET_NAMES } from '../lib/config-presets.js'
+import { migrateConfig } from '../lib/config-normalize.js'
+import { CONFIG_VERSION } from '../lib/defaults.js'
+import { buildMarketIndex } from '../scripts/generate-market-index.mjs'
 import { applyCapabilityPolicy, inferTaskRequirements, lookupCapabilities } from '../lib/model-capabilities.js'
 import { buildEvalReport, evalReportToCsv } from '../lib/eval-routing.js'
 import { listSessions, pruneSessions } from '../lib/sessions.js'
@@ -357,7 +361,7 @@ test('Typert RPC live config updates take effect immediately without restart and
 
     apply(fakeCtx, { ledgerFile: join(dir, 'state.json'), preferBackend: 'dsh' })
 
-    assert.equal(TYPERT.invocations.length, 9)
+    assert.equal(TYPERT.invocations.length, 13)
     assert.equal(typertRegistered.length, 1)
     const rpc = provided.get('dsh-agent-router')
     assert.ok(rpc && rpc.typertRemote.namespace === 'dsh-agent-router')
@@ -438,13 +442,16 @@ test('client.js registers detail & row config slots and renders without errors',
     }
 
     mod.apply(clientCtx)
-    assert.equal(slots.length, 3)
+    assert.equal(slots.length, 6)
     assert.equal(slots[0].reg.name, 'plugins.bundle.config')
     assert.equal(slots[0].reg.key, 'dsh-agent-router')
     assert.equal(slots[1].reg.name, 'plugins.row.config')
     assert.equal(slots[1].reg.key, 'dsh-agent-router#agent-router')
-    assert.equal(slots[2].reg.name, 'tool.call.toolview')
-    assert.equal(slots[2].reg.key, 'router_dispatch')
+    assert.deepEqual(
+      slots.slice(2).map(slot => slot.reg.key),
+      ['router_dispatch', 'router_plan', 'router_continue', 'router_status'],
+    )
+    for (const slot of slots.slice(2)) assert.equal(slot.reg.name, 'tool.call.toolview')
 
     const summaryRendered = slots[0].comp({ view: 'summary' })
     assert.ok(summaryRendered && summaryRendered.type)
@@ -459,6 +466,11 @@ test('client.js registers detail & row config slots and renders without errors',
       },
     })
     assert.ok(tvRendered && tvRendered.type)
+
+    const planRendered = slots[3].comp({ phase: 'prepared', block: { args: { object: { task: 'Fix login bug' } } } })
+    assert.ok(planRendered && planRendered.type)
+    const statusRendered = slots[5].comp({ phase: 'result', block: { call: { args: { object: { action: 'overview' } } }, value: { ok: true, action: 'overview' } } })
+    assert.ok(statusRendered && statusRendered.type)
   } finally {
     globalThis.window = prevWindow
   }
@@ -1556,6 +1568,87 @@ test('ledger feedback and session pruning RPC actions persist quality data', asy
     assert.equal(updated.quality.rating, 5)
     assert.equal(store.addFeedback('missing', { rating: 1 }), null)
     assert.equal(store.replaceRuns([]), 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('config migration stamps versions, preserves unknown keys, and rejects future schemas', () => {
+  const legacy = migrateConfig({ preferBackend: 'cli', futureField: true })
+  assert.equal(legacy.configVersion, CONFIG_VERSION)
+  assert.equal(legacy.migratedFrom, 'legacy')
+  assert.equal(legacy.futureField, true)
+  assert.equal(migrateConfig({ configVersion: CONFIG_VERSION }).migratedFrom, undefined)
+
+  const base = buildBaseConfig({})
+  assert.equal(base.configVersion, CONFIG_VERSION)
+  assert.equal(sanitizeConfigInput({ configVersion: 999, preferBackend: 'auto' }, base).configVersion, CONFIG_VERSION)
+
+  const valid = RouterConfig['~standard'].validate({})
+  assert.ok(!valid.issues)
+  const future = RouterConfig['~standard'].validate({ configVersion: CONFIG_VERSION + 1 })
+  assert.ok(Array.isArray(future.issues) && future.issues.length > 0)
+})
+
+test('config presets only adjust global policy and round-trip through export/import', () => {
+  assert.deepEqual([...PRESET_NAMES], ['safe', 'cost', 'quality'])
+  const base = buildBaseConfig({})
+  const tiersBefore = JSON.stringify(base.tiers)
+
+  const cost = buildPresetConfig(base, 'cost')
+  assert.equal(cost.preferBackend, 'cli')
+  assert.equal(cost.cliSelection, 'adaptive')
+  assert.equal(cost.allowLocalModels, true)
+  assert.equal(JSON.stringify(cost.tiers), tiersBefore, 'presets must not rewrite tier routes')
+  assert.throws(() => buildPresetConfig(base, 'nope'), /Unknown preset/)
+
+  const payload = buildExportPayload(cost)
+  assert.equal(payload.format, 'dsh-agent-router/config')
+  assert.equal(payload.configVersion, CONFIG_VERSION)
+  const imported = parseImportPayload(payload)
+  assert.equal(imported.preferBackend, 'cli')
+  assert.throws(() => parseImportPayload('not-a-config'), /config object/)
+})
+
+test('market index and locale metadata include Japanese', () => {
+  const index = buildMarketIndex()
+  assert.equal(index.plugins[0].title.ja, 'マルチエージェント難易度ルーター')
+  assert.ok(index.plugins[0].description.ja)
+})
+
+test('exportConfig and exportMetrics RPC endpoints return portable, reproducible output', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-router-export-'))
+  try {
+    const ledgerFile = join(dir, 'state.json')
+    const seeded = new RouterStore({ filePath: ledgerFile })
+    seeded.upsertRun({ runId: 'rt-m1', tier: 'T1', backend: 'dsh', status: 'completed', durationMs: 120 })
+
+    const provided = new Map()
+    const ctx = {
+      logger: { info() {}, warn() {} },
+      get: (name) => name === 'llm' ? {
+        listProviders: () => [{ id: 'fixture-provider' }],
+        listModels: async () => [{ id: 'fixture-model' }],
+      } : undefined,
+      provide(key, value) { provided.set(key, value) },
+      tools: { register() {}, get() {} },
+      systemPrompt: { section() {} },
+      agents: { get: () => undefined },
+      subagents: {},
+    }
+    apply(ctx, { ledgerFile })
+    const rpc = provided.get('dsh-agent-router')
+
+    const exported = await rpc.exportConfig()
+    assert.equal(exported.format, 'dsh-agent-router/config')
+    assert.equal(exported.config.configVersion, CONFIG_VERSION)
+
+    const csv = await rpc.exportMetrics({ format: 'csv' })
+    assert.equal(csv.format, 'csv')
+    assert.ok(csv.csv.startsWith('scope,key,total'))
+    const json = await rpc.exportMetrics({ format: 'json' })
+    assert.equal(json.report.total, 1)
+    assert.equal(json.report.succeeded, 1)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

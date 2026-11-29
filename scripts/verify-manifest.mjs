@@ -37,7 +37,7 @@ for (const reqFile of ['index.js', 'client.js', 'cordis.patch.yml', 'icon.svg', 
 }
 
 // 3. Validate locale files & single-image DETAIL docs
-for (const loc of ['en', 'zh']) {
+for (const loc of ['en', 'zh', 'ja']) {
   const data = readJson(`locale/${loc}.json`)
   assert.ok(typeof data.meta?.title === 'string' && data.meta.title.length > 0, `locale/${loc}.json meta.title missing`)
   assert.ok(typeof data.meta?.description === 'string' && data.meta.description.length > 0, `locale/${loc}.json meta.description missing`)

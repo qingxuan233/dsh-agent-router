@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "マルチエージェント難易度ルーター",
+    "description": "タスク難易度（T1–T4）に応じて DSH ネイティブサブエージェントとローカル CLI（Claude Code、Codex、Gemini、OpenCode、Antigravity）へルーティングします。能力フィルタリング、適応型 CLI 選択、ローカルモデル、サーキットブレーカー、失敗分類、実行中ステータス、フィードバック/評価、セッション管理、Worktree 分離を備えます。",
+    "detail": "docs/DETAIL.ja.md"
+  }
+}

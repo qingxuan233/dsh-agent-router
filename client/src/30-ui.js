@@ -43,6 +43,8 @@
           const [doctorLoading, setDoctorLoading] = useState(false)
           const [showRuns, setShowRuns] = useState(false)
           const [dragState, setDragState] = useState(null)
+          const [importText, setImportText] = useState('')
+          const [exportJson, setExportJson] = useState(null)
 
           async function loadState(preserveDraft = false) {
             setLoading(true)
@@ -201,6 +203,60 @@
             }
           }
 
+          async function handleApplyPreset(name) {
+            setSaving(true)
+            setError(null)
+            setNotice(null)
+            try {
+              const res = await callRemote('applyPreset', { preset: name })
+              if (res?.ok) {
+                setNotice(t('preset_applied', { name: t('preset_' + name) }))
+                await loadState(false)
+              }
+            } catch (err) {
+              setError(describe(err))
+            } finally {
+              setSaving(false)
+            }
+          }
+
+          async function handleExportConfig() {
+            setError(null)
+            setNotice(null)
+            try {
+              const payload = await callRemote('exportConfig', {})
+              setExportJson(JSON.stringify(payload, null, 2))
+              setNotice(t('export_ready'))
+            } catch (err) {
+              setError(describe(err))
+            }
+          }
+
+          async function handleImportConfig() {
+            const text = importText.trim()
+            if (!text) {
+              setError(t('import_empty'))
+              return
+            }
+            setSaving(true)
+            setError(null)
+            setNotice(null)
+            try {
+              const parsed = JSON.parse(text)
+              const res = await callRemote('importConfig', { payload: parsed })
+              if (res?.ok) {
+                setImportText('')
+                setExportJson(null)
+                setNotice(t('import_applied'))
+                await loadState(false)
+              }
+            } catch (err) {
+              setError(describe(err))
+            } finally {
+              setSaving(false)
+            }
+          }
+
           async function handleTestPlan() {
             if (!testTask.trim()) return
             setTesting(true)
@@ -326,6 +382,8 @@
                   h('p', { className: 'dar-sub' }, t('section_subtitle'))),
                 h('div', { className: 'dar-row' },
                   h('span', { className: 'dar-badge ' + (configSource !== 'default' ? 'ok' : 'off') }, sourceLabel),
+                  h('span', { className: 'dar-badge off' },
+                    t('config_version_badge', { version: state?.config?.configVersion ?? 1 })),
                   state?.hasLegacyOverride
                     ? h('button', {
                         type: 'button',
@@ -555,6 +613,40 @@
                         ? h('span', { className: 'dar-item-meta' },
                             t('local_models_detected', { providers: detectedLocalProviders.join(', ') }))
                         : null)
+                  : null),
+
+              // Presets & config portability
+              h('div', { className: 'dar-box' },
+                h('div', { className: 'dar-box-title' }, t('preset_label')),
+                h('div', { className: 'dar-row' },
+                  ...PRESET_NAMES.map((name) => h('button', {
+                    key: name,
+                    type: 'button',
+                    className: 'dar-btn small',
+                    disabled: saving,
+                    onClick: () => void handleApplyPreset(name),
+                  }, t('preset_' + name))),
+                  h('button', {
+                    type: 'button',
+                    className: 'dar-btn small',
+                    disabled: saving,
+                    onClick: () => void handleExportConfig(),
+                  }, t('export_config')),
+                  h('button', {
+                    type: 'button',
+                    className: 'dar-btn small',
+                    disabled: saving || !importText.trim(),
+                    onClick: () => void handleImportConfig(),
+                  }, t('import_config'))),
+                h('textarea', {
+                  className: 'dar-input',
+                  style: { width: '100%', minHeight: '72px', padding: '6px 10px', boxSizing: 'border-box' },
+                  placeholder: t('import_placeholder'),
+                  value: importText,
+                  onChange: (e) => setImportText(e.target.value),
+                }),
+                exportJson
+                  ? h('pre', { className: 'dar-tv-pre' }, exportJson)
                   : null),
 
               // Tier tabs & editor

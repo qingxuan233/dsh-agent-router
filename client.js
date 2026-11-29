@@ -12,6 +12,7 @@ window.__ModuleLoader__.load({
     const ROW_ID = 'agent-router'
     const SLOT_KEY = PACKAGE + '#' + ROW_ID
     const TIERS = ['T1', 'T2', 'T3', 'T4']
+    const PRESET_NAMES = ['safe', 'cost', 'quality']
     const CLI_BACKENDS = ['claude', 'codex', 'gemini', 'opencode', 'antigravity']
     const PREFER_OPTIONS = ['auto', 'dsh', 'cli', 'claude', 'codex', 'gemini', 'opencode', 'antigravity']
 
@@ -126,6 +127,18 @@ window.__ModuleLoader__.load({
       config_src_legacy: 'Legacy override (state.json)',
       config_src_default: 'Using built-in defaults',
       import_legacy_btn: 'Migrate Legacy Config to Profile',
+      config_version_badge: 'schema v{version}',
+      preset_label: 'Presets',
+      preset_safe: 'Safe',
+      preset_cost: 'Cost-saving',
+      preset_quality: 'Quality-first',
+      preset_applied: 'Applied {name} preset; tier routes were left unchanged.',
+      export_config: 'Export Config',
+      import_config: 'Import Config',
+      import_placeholder: 'Paste an exported config JSON here…',
+      export_ready: 'Config JSON is shown below; copy it to share.',
+      import_empty: 'Paste a config JSON first.',
+      import_applied: 'Config imported and applied immediately.',
       import_legacy_ok: 'Migrated legacy state.json config into Profile cordis.patch.yml.',
       active_jobs_title: 'Active Background CLI Jobs ({count})',
       cancel_job: 'Cancel',
@@ -253,6 +266,18 @@ window.__ModuleLoader__.load({
       config_src_legacy: '旧版 state.json 覆盖生效中',
       config_src_default: '使用默认配置',
       import_legacy_btn: '迁移旧配置到 Profile',
+      config_version_badge: '配置版本 v{version}',
+      preset_label: '预设',
+      preset_safe: '稳妥优先',
+      preset_cost: '成本优先',
+      preset_quality: '质量优先',
+      preset_applied: '已应用「{name}」预设；各档位路由保持不变。',
+      export_config: '导出配置',
+      import_config: '导入配置',
+      import_placeholder: '在此粘贴导出的配置 JSON…',
+      export_ready: '配置 JSON 已生成，可复制分享。',
+      import_empty: '请先粘贴配置 JSON。',
+      import_applied: '配置已导入并立即生效。',
       import_legacy_ok: '已将旧版 state.json 配置迁移写入 Profile cordis.patch.yml。',
       active_jobs_title: '运行中后台 CLI 队列（{count}）',
       cancel_job: '取消任务',
@@ -385,6 +410,10 @@ window.__ModuleLoader__.load({
       'getRunStatus',
       'cancelRun',
       'importLegacyConfig',
+      'applyPreset',
+      'exportConfig',
+      'importConfig',
+      'exportMetrics',
     ])
 
     /**
@@ -791,6 +820,8 @@ window.__ModuleLoader__.load({
           const [doctorLoading, setDoctorLoading] = useState(false)
           const [showRuns, setShowRuns] = useState(false)
           const [dragState, setDragState] = useState(null)
+          const [importText, setImportText] = useState('')
+          const [exportJson, setExportJson] = useState(null)
 
           async function loadState(preserveDraft = false) {
             setLoading(true)
@@ -949,6 +980,60 @@ window.__ModuleLoader__.load({
             }
           }
 
+          async function handleApplyPreset(name) {
+            setSaving(true)
+            setError(null)
+            setNotice(null)
+            try {
+              const res = await callRemote('applyPreset', { preset: name })
+              if (res?.ok) {
+                setNotice(t('preset_applied', { name: t('preset_' + name) }))
+                await loadState(false)
+              }
+            } catch (err) {
+              setError(describe(err))
+            } finally {
+              setSaving(false)
+            }
+          }
+
+          async function handleExportConfig() {
+            setError(null)
+            setNotice(null)
+            try {
+              const payload = await callRemote('exportConfig', {})
+              setExportJson(JSON.stringify(payload, null, 2))
+              setNotice(t('export_ready'))
+            } catch (err) {
+              setError(describe(err))
+            }
+          }
+
+          async function handleImportConfig() {
+            const text = importText.trim()
+            if (!text) {
+              setError(t('import_empty'))
+              return
+            }
+            setSaving(true)
+            setError(null)
+            setNotice(null)
+            try {
+              const parsed = JSON.parse(text)
+              const res = await callRemote('importConfig', { payload: parsed })
+              if (res?.ok) {
+                setImportText('')
+                setExportJson(null)
+                setNotice(t('import_applied'))
+                await loadState(false)
+              }
+            } catch (err) {
+              setError(describe(err))
+            } finally {
+              setSaving(false)
+            }
+          }
+
           async function handleTestPlan() {
             if (!testTask.trim()) return
             setTesting(true)
@@ -1074,6 +1159,8 @@ window.__ModuleLoader__.load({
                   h('p', { className: 'dar-sub' }, t('section_subtitle'))),
                 h('div', { className: 'dar-row' },
                   h('span', { className: 'dar-badge ' + (configSource !== 'default' ? 'ok' : 'off') }, sourceLabel),
+                  h('span', { className: 'dar-badge off' },
+                    t('config_version_badge', { version: state?.config?.configVersion ?? 1 })),
                   state?.hasLegacyOverride
                     ? h('button', {
                         type: 'button',
@@ -1303,6 +1390,40 @@ window.__ModuleLoader__.load({
                         ? h('span', { className: 'dar-item-meta' },
                             t('local_models_detected', { providers: detectedLocalProviders.join(', ') }))
                         : null)
+                  : null),
+
+              // Presets & config portability
+              h('div', { className: 'dar-box' },
+                h('div', { className: 'dar-box-title' }, t('preset_label')),
+                h('div', { className: 'dar-row' },
+                  ...PRESET_NAMES.map((name) => h('button', {
+                    key: name,
+                    type: 'button',
+                    className: 'dar-btn small',
+                    disabled: saving,
+                    onClick: () => void handleApplyPreset(name),
+                  }, t('preset_' + name))),
+                  h('button', {
+                    type: 'button',
+                    className: 'dar-btn small',
+                    disabled: saving,
+                    onClick: () => void handleExportConfig(),
+                  }, t('export_config')),
+                  h('button', {
+                    type: 'button',
+                    className: 'dar-btn small',
+                    disabled: saving || !importText.trim(),
+                    onClick: () => void handleImportConfig(),
+                  }, t('import_config'))),
+                h('textarea', {
+                  className: 'dar-input',
+                  style: { width: '100%', minHeight: '72px', padding: '6px 10px', boxSizing: 'border-box' },
+                  placeholder: t('import_placeholder'),
+                  value: importText,
+                  onChange: (e) => setImportText(e.target.value),
+                }),
+                exportJson
+                  ? h('pre', { className: 'dar-tv-pre' }, exportJson)
                   : null),
 
               // Tier tabs & editor
@@ -1706,6 +1827,54 @@ window.__ModuleLoader__.load({
           try { return JSON.parse(String(raw)) } catch { return null }
         }
 
+        function RouterGenericToolView(toolName) {
+          return function GenericRouterToolView(props) {
+            const [open, setOpen] = typeof props?.useDisclosure === 'function'
+              ? props.useDisclosure(false)
+              : useState(false)
+            const phase = props?.phase
+            const block = props?.block || {}
+            const callObj = phase === 'result' ? (block.call || {}) : block
+            const args = safeJsonParse(callObj.args?.object || callObj.args) || {}
+            const resultVal = phase === 'result' ? safeJsonParse(block.value ?? block.result) : null
+            const status = phase === 'preparing' || phase === 'start'
+              ? 'running'
+              : (resultVal?.ok === false ? 'failed' : 'completed')
+            const tier = resultVal?.classification?.tier || resultVal?.tier || args.tier || 'auto'
+            const title = toolName === 'router_plan'
+              ? (args.task || 'router_plan')
+              : (toolName === 'router_status'
+                  ? (args.action || 'router_status')
+                  : (args.run_id || args.message || 'router_continue'))
+            const summary = toolName === 'router_plan'
+              ? (Array.isArray(resultVal?.candidates) ? resultVal.candidates.length + ' candidates' : '')
+              : (toolName === 'router_status'
+                  ? (resultVal?.status || '')
+                  : (resultVal?.targetId || resultVal?.sessionId || ''))
+
+            return h('div', { className: 'dar-tv' },
+              h('style', null, CSS),
+              h('div', { className: 'dar-tv-head', onClick: () => setOpen(!open) },
+                h('div', { className: 'dar-row' },
+                  h('span', { className: 'dar-badge ' + (status === 'completed' ? 'ok' : (status === 'failed' ? 'warn' : 'off')) }, tier),
+                  h('strong', { style: { fontSize: '12px' } }, String(title).slice(0, 80)),
+                  summary ? h('span', { className: 'dar-sub' }, String(summary)) : null),
+                h('div', { className: 'dar-row' },
+                  h('span', { className: 'dar-badge off' }, toolName),
+                  h('span', { className: 'dar-badge ' + (status === 'completed' ? 'ok' : (status === 'failed' ? 'warn' : 'off')) }, status))),
+              open && resultVal
+                ? h('pre', { className: 'dar-tv-pre' },
+                    resultVal.ok === false
+                      ? (resultVal.error || JSON.stringify(resultVal, null, 2))
+                      : JSON.stringify(resultVal, null, 2))
+                : null)
+          }
+        }
+
+        const RouterPlanToolView = RouterGenericToolView('router_plan')
+        const RouterContinueToolView = RouterGenericToolView('router_continue')
+        const RouterStatusToolView = RouterGenericToolView('router_status')
+
         function RouterDispatchToolView(props) {
           const [open, setOpen] = typeof props?.useDisclosure === 'function'
             ? props.useDisclosure(false)
@@ -1762,6 +1931,21 @@ window.__ModuleLoader__.load({
               key: 'router_dispatch',
               locale: PACKAGE,
             }, RouterDispatchToolView)),
+            ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+              name: 'tool.call.toolview',
+              key: 'router_plan',
+              locale: PACKAGE,
+            }, RouterPlanToolView)),
+            ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+              name: 'tool.call.toolview',
+              key: 'router_continue',
+              locale: PACKAGE,
+            }, RouterContinueToolView)),
+            ctx.slots.inject('tool.call.toolview', () => ctx.slots.register({
+              name: 'tool.call.toolview',
+              key: 'router_status',
+              locale: PACKAGE,
+            }, RouterStatusToolView)),
           ]
           return () => {
             disposed = true
